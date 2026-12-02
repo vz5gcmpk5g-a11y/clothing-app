@@ -248,20 +248,31 @@ function drawTop(c, spec, view, codes, dims) {
 
   // ---- Hood (behind the body) ----
   const hh = m.hoodHeight;
+  const hoodStyle = spec.hoodStyle || 'drawcord';
+  const hoodW = Math.max(m.neckWidth + 13, 30);                 // widest point of the hood laid flat
   if (spec.hood) {
-    const hw = Math.max(m.neckWidth + 8, 25);
-    const outer = [P(m.neckWidth / 2 + 3.5, 2.5), P(hw / 2, -hh * 0.55), P(hw * 0.32, -hh * 0.92), P(0, -hh)];
+    const hw = hoodW;
+    const outer = [P(m.neckWidth / 2 + 3, 2.5), P(hw * 0.47, -hh * 0.28), P(hw / 2, -hh * 0.58), P(hw * 0.4, -hh * 0.86), P(hw * 0.2, -hh * 0.985), P(0, -hh)];
     const pts = [...outer, ...outer.slice(0, -1).reverse().map(mir)];
     c.track(...pts);
     c.panel(`M ${pt(pts[0])}${spline(pts)} Z`);
     if (!front) {
-      // three-panel hood: centre panel 10 cm wide, twin-needle both seams
-      for (const s of [1, -1]) {
-        const a = P(s * 5, 1.5), ctl = P(s * 5.8, -hh * 0.6), b = P(s * 2.2, -hh + 0.4);
+      if (spec.hoodPanels === '2-panel') {
+        // two-piece hood: one centre seam, twin-needle
+        c.seam(P(0, 2), P(0, -hh), { w: 0.2 });
+        c.stitch(P(0.55, 2), P(0.55, -hh + 0.5)); c.stitch(P(-0.55, 2), P(-0.55, -hh + 0.5));
+      } else for (const s of [1, -1]) {
+        // three-panel hood: centre panel 10 cm wide, twin-needle both seams
+        const a = P(s * 5, 1.5), ctl = P(s * 6.2, -hh * 0.6), b = P(s * 2.6, -hh + 0.3);
         c.path(`M ${pt(a)} Q ${pt(ctl)} ${pt(b)}`, { stroke: OUTLINE, w: 0.2 });
         c.stitchPts(offset(qpts(a, ctl, b), s * 0.6));
       }
-      c.fold(`M ${pt(P(-hw * 0.32, -hh * 0.45))} q -1.2,4 -0.4,9`); c.fold(`M ${pt(P(hw * 0.32, -hh * 0.45))} q 1.2,4 0.4,9`);
+      // the hood falls into soft folds where it joins the neck
+      for (const s of [1, -1]) {
+        c.fold(`M ${pt(P(s * hw * 0.36, -hh * 0.5))} q ${f2(s * 1.4)},4 ${f2(s * 0.3)},10`);
+        c.fold(`M ${pt(P(s * hw * 0.24, -hh * 0.18))} q ${f2(s * 2.2)},2.5 ${f2(s * 2.6)},6`, 0.3);
+        c.fold(`M ${pt(P(s * hw * 0.42, -hh * 0.2))} q ${f2(s * -0.8)},3 ${f2(s * -2.2)},5`, 0.3);
+      }
     }
   }
 
@@ -368,26 +379,61 @@ function drawTop(c, spec, view, codes, dims) {
   // ---- Neckline finish ----
   drawNeck(c, spec, neckDrop, front);
 
-  // ---- Hood front: face opening, facing, eyelets, drawcords ----
+  // ---- Hood front: face opening, facing, and the front finish for each hood type ----
   if (spec.hood && front) {
-    const nw = m.neckWidth / 2;
-    const op = [P(nw - 1.2, 1), P(nw + 0.5, -hh * 0.45), P(nw * 0.55, -hh * 0.85), P(0, -hh + 3.5)];
-    const pts = [mir(op[0]), mir(op[1]), mir(op[2]), op[3], op[2], op[1], op[0]];
-    c.path(`M ${pt(pts[0])}${spline(pts)} Q 1.5,${f2(neckDrop * 0.75)} 0,${f2(neckDrop)} Q -1.5,${f2(neckDrop * 0.75)} ${pt(pts[0])} Z`, { fill: c.inner });
-    // 2.5 cm self facing around the face opening with twin-needle
-    const fac = [P(nw + 1.4, 0.5), P(nw + 2.6, -hh * 0.47), P(nw * 0.62 + 1, -hh * 0.9), P(0, -hh + 1.5)];
-    const fpts = [mir(fac[0]), mir(fac[1]), mir(fac[2]), fac[3], fac[2], fac[1], fac[0]];
+    const nw = m.neckWidth / 2, hw = hoodW;
+    const scuba = hoodStyle === 'scuba', cross = hoodStyle === 'crossover';
+    const chin = -Math.min(8, hh * 0.22);                       // top of a scuba funnel
+    const lowY = scuba ? chin + 3 : cross ? neckDrop * 0.4 : neckDrop;   // lowest point of the face opening
+    const o0 = scuba ? P(nw * 0.8, chin) : P(nw - 1, 1);
+    const op = [o0, P(hw * 0.31, -hh * 0.4), P(hw * 0.25, -hh * 0.74), P(hw * 0.1, -hh * 0.9), P(0, -hh + 3.6)];
+    const pts = [...op.map(mir), ...op.slice(0, -1).reverse()];
+    const bow = scuba ? 0.7 : 0.75;
+    c.path(`M ${pt(pts[0])}${spline(pts)} Q ${f2(nw * 0.45)},${f2(lowY * bow + o0.y * (1 - bow))} 0,${f2(lowY)} Q ${f2(-nw * 0.45)},${f2(lowY * bow + o0.y * (1 - bow))} ${pt(pts[0])} Z`, { fill: c.inner });
+    // inside of the hood: centre seam(s) and shadow under the peak
+    if (spec.hoodPanels === '2-panel') c.line(P(0, -hh + 3.8), P(0, Math.min(1.5, lowY - 1)), { w: 0.1, opacity: 0.5 });
+    else for (const s of [1, -1]) c.path(`M ${f2(s * 2.4)},${f2(-hh + 4.2)} Q ${f2(s * 5)},${f2(-hh * 0.5)} ${f2(s * 4.2)},${f2(Math.min(1, lowY - 1.5))}`, { stroke: c.ink, w: 0.1, opacity: 0.5 });
+    c.fold(`M ${f2(-hw * 0.18)},${f2(-hh * 0.78)} Q 0,${f2(-hh * 0.66)} ${f2(hw * 0.18)},${f2(-hh * 0.78)}`, 0.45);
+    // 2.5 cm self facing around the face opening, twin-needle
+    const fac = [add(o0, P(2.4, -0.6)), P(hw * 0.31 + 2.4, -hh * 0.41), P(hw * 0.25 + 2.3, -hh * 0.77), P(hw * 0.1 + 1.2, -hh * 0.95), P(0, -hh + 1.5)];
+    const fpts = [...fac.map(mir), ...fac.slice(0, -1).reverse()];
     c.path(`M ${pt(fpts[0])}${spline(fpts)}`, { stroke: c.st, w: c.stW, dash: '0.6 0.45' });
-    c.path(`M ${pt(add(fpts[0], P(0.6, 0)))}${spline(fpts.map(p => add(p, P(p.x > 0 ? -0.55 : 0.55, 0.55))))}`, { stroke: c.st, w: c.stW, dash: '0.6 0.45' });
-    c.path(`M ${pt(op[0])} Q ${pt(P(nw * 0.5, neckDrop * 0.5))} ${pt(P(-1.5, neckDrop + 0.8))}`, { stroke: OUTLINE, w: 0.22 });
-    c.path(`M ${pt(mir(op[0]))} Q ${pt(P(-nw * 0.5, neckDrop * 0.5))} ${pt(P(0, neckDrop))}`, { stroke: OUTLINE, w: 0.22 });
-    c.bartack(P(0, neckDrop + 0.2), 0, 1.2);
-    for (const s of [1, -1]) {
-      const top = P(3.1 * s, neckDrop - 1.6), bot = P(3.7 * s, neckDrop + 20);
+    c.path(`M ${pt(add(fpts[0], P(0.55, 0)))}${spline(fpts.map(p => add(p, P(p.x > 0 ? -0.55 : p.x < 0 ? 0.55 : 0, 0.55))))}`, { stroke: c.st, w: c.stW, dash: '0.6 0.45' });
+    const atX = x => neckEdge.reduce((a, p) => Math.abs(p.x - x) < Math.abs(a.x - x) ? p : a);
+    const nlBetween = (x0, x1) => neckEdge.filter(p => p.x >= Math.min(x0, x1) - 1e-6 && p.x <= Math.max(x0, x1) + 1e-6);
+
+    if (cross) {
+      // each front edge runs past the centre and is caught in the neck seam on the far side
+      const flap = s => {
+        const end = atX(-s * nw * 0.55), start = P(s * (nw - 1), 1);
+        const ctl = P(s * nw * 0.15, end.y * 0.45);
+        const seam = nlBetween(end.x, s * nw); if (s < 0) seam.reverse();      // from the far end back to this side
+        const edge = qpts(start, ctl, end, 14);
+        c.panel(poly(edge) + ' ' + poly(seam).replace(/^M/, 'L') + ' Z', c.fill, 0.24);
+        c.twinPts(offset(edge.slice(1, -1), s * -0.7), s * -0.5);
+      };
+      flap(1); flap(-1);
+      c.bartack(atX(nw * 0.55), 0, 1.2); c.bartack(atX(-nw * 0.55), 0, 1.2);
+    } else if (scuba) {
+      // funnel front rises to the chin and closes the neck opening
+      const top = qpts(P(-nw * 0.8, chin), P(0, chin + 6), P(nw * 0.8, chin), 16);
+      c.panel(`M ${pt(P(-nw - 0.4, 0.6))} ${poly(top).replace(/^M/, 'L')} L ${pt(P(nw + 0.4, 0.6))} ${poly([...neckEdge].reverse()).replace(/^M/, 'L')} Z`, c.fill, 0.24);
+      c.twinPts(offset(top.slice(1, -1), -0.7), -0.5);
+      c.seam(P(0, chin + 3), P(0, neckDrop * 1.1), { w: 0.2 });
+      c.stitch(P(0.5, chin + 3.6), P(0.5, neckDrop * 1.1 - 0.4));
+    } else {
+      // classic: the two front edges meet and overlap slightly at centre front
+      c.path(`M ${pt(op[0])} Q ${pt(P(nw * 0.5, neckDrop * 0.5))} ${pt(P(-1.5, neckDrop + 0.8))}`, { stroke: OUTLINE, w: 0.22 });
+      c.path(`M ${pt(mir(op[0]))} Q ${pt(P(-nw * 0.5, neckDrop * 0.5))} ${pt(P(0, neckDrop))}`, { stroke: OUTLINE, w: 0.22 });
+      c.bartack(P(0, neckDrop + 0.2), 0, 1.2);
+    }
+    if (hoodStyle === 'drawcord') for (const s of [1, -1]) {
+      const top = P(3.1 * s, neckDrop - 1.6), bot = P(3.9 * s, neckDrop + 20);
       c.eyelet(top, 0.6);
       const cordCol = c.trim === c.fill ? (c.dark ? '#e8e8e8' : '#f0f0f0') : c.trim;
-      c.path(`M ${pt(top)} Q ${pt(P(2.4 * s, neckDrop + 10))} ${pt(bot)}`, { stroke: OUTLINE, w: 0.75 });
-      c.path(`M ${pt(top)} Q ${pt(P(2.4 * s, neckDrop + 10))} ${pt(bot)}`, { stroke: cordCol, w: 0.52 });
+      const cord = `M ${pt(top)} C ${pt(P(2.2 * s, neckDrop + 6))} ${pt(P(4.6 * s, neckDrop + 13))} ${pt(bot)}`;
+      c.path(cord, { stroke: OUTLINE, w: 0.75 });
+      c.path(cord, { stroke: cordCol, w: 0.52 });
       c.path(`M ${pt(bot)} L ${pt(add(bot, P(0, 2.4)))}`, { stroke: '#555', w: 0.8 });
       c.path(`M ${pt(bot)} L ${pt(add(bot, P(0, 2.4)))}`, { stroke: c.metal, w: 0.55 });
     }
@@ -554,23 +600,37 @@ function drawNeck(c, spec, drop, front) {
 
 function drawTopPockets(c, spec, m, hemBand, bl) {
   if (spec.pocket === 'kangaroo') {
-    const bottom = bl - hemBand - 1.5, top = bottom - 21;
-    const wt = Math.min(26, m.hemWidth * 0.5), wb = Math.min(36, m.hemWidth * 0.7);
+    // Proportioned to the body: bottom edge is caught in the hem seam, the top
+    // is about 60% of the bottom width and the hand openings are scooped.
+    const bottom = bl - hemBand - (hemBand ? 0 : 2.5);
+    const wb = Math.min(40, m.hemWidth * 0.74), wt = wb * 0.6;
+    const H = Math.min(21, Math.max(16, bl * 0.27)), top = bottom - H, side = H * 0.24;
     const split = spec.closure === 'full-zip';
     for (const s of split ? [1, -1] : [0]) {
       const x0 = split ? (s > 0 ? 1.4 : -wb / 2) : -wb / 2, x1 = split ? (s > 0 ? wb / 2 : -1.4) : wb / 2;
       const tx0 = split ? (s > 0 ? 1.4 : -wt / 2) : -wt / 2, tx1 = split ? (s > 0 ? wt / 2 : -1.4) : wt / 2;
       const right = !split || s > 0, left = !split || s < 0;
-      c.panel(`M ${tx0},${top} L ${tx1},${top} ${right ? `Q ${f2(tx1 + 1)},${f2(top + 12)} ${f2(x1)},${f2(bottom - 7)}` : `L ${tx1},${bottom}`} L ${x1},${bottom} L ${x0},${bottom} ${left ? `L ${x0},${f2(bottom - 7)} Q ${f2(tx0 - 1)},${f2(top + 12)} ${tx0},${top}` : `L ${tx0},${top}`} Z`, c.fill, 0.22);
-      // bound pocket openings (1 cm) + bartacks
-      for (const [ok, sx, tx, bx] of [[right, 1, tx1, x1], [left, -1, tx0, x0]]) {
-        if (!ok) continue;
-        const pts = qpts(P(tx, top), P(tx + sx * 1, top + 12), P(bx, bottom - 7));
-        c.stitchPts(offset(pts, sx * 1));
-        c.bartack(P(tx - sx * 0.2, top + 0.4), 0, 1); c.bartack(P(bx - sx * 0.4, bottom - 7), 0, 1);
+      const mouth = (tx, bx, sx) => qpts(P(tx, top), P(tx + sx * (wb - wt) * 0.08, bottom - side - H * 0.12), P(bx, bottom - side), 14);
+      const mr = right ? mouth(tx1, x1, 1) : null, ml = left ? mouth(tx0, x0, -1) : null;
+      // shadow just outside each opening so the pocket reads as sitting on top of the body
+      for (const [mp, sx] of [[mr, 1], [ml, -1]]) if (mp && !c.line_) c.path(poly(mp) + ' ' + poly(offset(mp, sx * -0.9).reverse()).replace(/^M/, 'L') + ' Z', { fill: '#000', stroke: 'none', w: 0, opacity: 0.16 });
+      let d = `M ${f2(tx0)},${f2(top)} L ${f2(tx1)},${f2(top)}`;
+      d += mr ? ' ' + poly(mr).replace(/^M/, 'L') + ` L ${f2(x1)},${f2(bottom)}` : ` L ${f2(tx1)},${f2(bottom)}`;
+      d += ` L ${f2(x0)},${f2(bottom)}`;
+      d += ml ? ` L ${f2(x0)},${f2(bottom - side)} ` + poly([...ml].reverse()).replace(/^M/, 'L') : ` L ${f2(tx0)},${f2(top)}`;
+      c.panel(d + ' Z', c.fill, 0.24);
+      // twin-needle along each opening, bartacks at both ends
+      for (const [mp, sx] of [[mr, 1], [ml, -1]]) {
+        if (!mp) continue;
+        c.twinPts(offset(mp, sx * 0.6).slice(1), sx * 0.5);
+        c.bartack(add(mp[0], P(-sx * 0.5, 0.5)), 0, 1.2); c.bartack(add(mp[mp.length - 1], P(-sx * 0.5, 0)), 0, 1.2);
+        c.stitch(P(mp[mp.length - 1].x - sx * 0.6, bottom - side), P(mp[mp.length - 1].x - sx * 0.6, bottom - 0.3));
       }
-      c.stitch(P(tx0 + 0.5, top + 0.6), P(tx1 - 0.5, top + 0.6));
-      c.stitch(P(tx0 + 0.5, top + 1.1), P(tx1 - 0.5, top + 1.1));
+      c.twin(P(tx0 + 0.6, top + 0.6), P(tx1 - 0.6, top + 0.6), 0.5);
+      // slight fullness in the pocket bag
+      const cx = (x0 + x1) / 2, w = x1 - x0;
+      c.fold(`M ${f2(cx - w * 0.18)},${f2(top + H * 0.5)} q ${f2(w * 0.04)},${f2(H * 0.2)} ${f2(-w * 0.02)},${f2(H * 0.4)}`, 0.3);
+      c.fold(`M ${f2(cx + w * 0.18)},${f2(top + H * 0.5)} q ${f2(-w * 0.04)},${f2(H * 0.2)} ${f2(w * 0.02)},${f2(H * 0.4)}`, 0.3);
     }
   } else if (spec.pocket === 'chest-patch') {
     const x = m.chestWidth * 0.12 + 1.5, y = m.armholeDepth - 2;

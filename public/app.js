@@ -168,7 +168,7 @@ window.addEventListener('resize', () => tab === 'techpack' && fitTechPack());
 // ---------------------------------------------------------------------------
 // Spec panel: direct edits of the same data
 // ---------------------------------------------------------------------------
-const LABELS = { neckline: 'Neckline', sleeve: 'Sleeves', cuffs: 'Cuffs', closure: 'Closure', pocket: 'Pockets', hemFinish: 'Hem finish', waistband: 'Waistband', graphicPlacement: 'Print placement', fit: 'Fit' };
+const LABELS = { neckline: 'Neckline', sleeve: 'Sleeves', cuffs: 'Cuffs', closure: 'Closure', pocket: 'Pockets', hemFinish: 'Hem finish', waistband: 'Waistband', graphicPlacement: 'Print placement', fit: 'Fit', hoodStyle: 'Hood type', hoodPanels: 'Hood panels' };
 const cap = s => String(s).replace(/-/g, ' ').replace(/^./, c => c.toUpperCase());
 
 function renderPanel(prev) {
@@ -189,6 +189,7 @@ function renderPanel(prev) {
     ${isTop ? sel('neckline') + sel('sleeve') : ''}
     ${isTop && s.sleeve !== 'none' ? sel('cuffs', ENUMS.cuffs.filter(v => v !== 'none')) : ''}
     ${g === 'top' ? `<div class="field"><label for="f-hood">Hood</label><select id="f-hood" data-key="hood"><option value="false">No</option><option value="true" ${s.hood ? 'selected' : ''}>Yes</option></select></div>` : ''}
+    ${g === 'top' && s.hood ? sel('hoodStyle') + sel('hoodPanels') : ''}
     ${sel('closure')}
     ${sel('pocket', g === 'top' ? ['none', 'kangaroo', 'chest-patch', 'patch'] : g === 'bottom' ? ['none', 'side-seam', 'patch', 'cargo'] : ['none', 'side-seam'])}
     ${!isTop ? sel('waistband', ['fitted', 'elastic', 'drawcord']) : ''}

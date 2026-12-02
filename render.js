@@ -72,7 +72,7 @@ export function describe(spec) {
     `main colour ${spec.colorMain}`];
   if (spec.colorTrim !== spec.colorMain) bits.push(`trim/rib colour ${spec.colorTrim}`);
   if (g === 'top' || g === 'dress') {
-    if (spec.hood) bits.push('hood with drawcords'); else if (spec.neckline !== 'none') bits.push(`${spec.neckline} neckline`);
+    if (spec.hood) bits.push({ drawcord: 'hood with drawcords', plain: 'hood without drawcords', crossover: 'crossover hood whose front edges overlap at the neck, no drawcords', scuba: 'scuba hood with a high funnel neck covering the chin, no drawcords' }[spec.hoodStyle] || 'hood'); else if (spec.neckline !== 'none') bits.push(`${spec.neckline} neckline`);
     if (spec.sleeve !== 'none') bits.push(`${spec.sleeve} ${spec.sleeveStyle || 'set-in'} sleeves`, `${spec.cuffs} cuffs`); else bits.push('sleeveless');
     if (spec.hemShape && spec.hemShape !== 'straight') bits.push(`${spec.hemShape} hem`);
     bits.push(`total length ${m.bodyLength} cm, chest ${m.chestWidth * 2} cm circumference`);

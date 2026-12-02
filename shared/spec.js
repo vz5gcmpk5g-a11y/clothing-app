@@ -29,6 +29,14 @@ export const ENUMS = {
   sleeveStyle: ['set-in', 'raglan', 'drop-shoulder'],
   hemShape: ['straight', 'curved', 'split'],
   pleats: ['none', 'single', 'double'],
+  hoodStyle: ['drawcord', 'plain', 'crossover', 'scuba'],
+  hoodPanels: ['3-panel', '2-panel'],
+};
+export const HOOD_STYLES = {
+  drawcord: 'Classic hood with eyelets and drawcord',
+  plain: 'Classic hood, no drawcord',
+  crossover: 'Crossover hood, front edges overlap at the neck, no drawcord',
+  scuba: 'Scuba hood with high funnel neck, no drawcord',
 };
 
 // Point-of-measure definitions: label, how to measure, grade per size step, tolerance.
@@ -120,6 +128,7 @@ const r1 = v => Math.round(v * 10) / 10;
 export function normalize(s) {
   const spec = structuredClone(s);
   if (!CATEGORIES[spec.category]) spec.category = 'tshirt';
+  spec.hoodStyle ||= 'drawcord'; spec.hoodPanels ||= '3-panel';
   for (const [k, vals] of Object.entries(ENUMS)) {
     if (k in spec && !vals.includes(spec[k])) spec[k] = vals[0];
   }
@@ -305,8 +314,9 @@ export function billOfMaterials(spec) {
   if (spec.closure === 'full-zip') rows.push({ item: 'Zip', spec: '#5 metal open-ended, auto-lock slider', color: spec.colorTrim, placement: 'Centre front' });
   if (spec.closure === 'half-zip') rows.push({ item: 'Zip', spec: '#5 coil closed-end, 20 cm', color: spec.colorTrim, placement: 'Centre front' });
   if (spec.closure === 'buttons') rows.push({ item: 'Buttons', spec: g === 'bottom' || g === 'skirt' ? '1 x 20L shank button' : '18L 4-hole corozo', color: spec.colorTrim, placement: g === 'top' ? 'Placket' + (spec.cuffs === 'button-cuff' ? ', cuffs' : '') : 'Waistband' });
-  if (spec.hood || spec.waistband === 'drawcord' || spec.hemFinish === 'drawcord') rows.push({ item: 'Drawcord', spec: '8 mm flat cotton cord, metal aglets', color: spec.colorTrim, placement: spec.hood ? 'Hood' : 'Waist' });
-  if (spec.hood || spec.waistband === 'drawcord') rows.push({ item: 'Eyelets', spec: '2 x 10 mm metal eyelets', color: 'Gunmetal', placement: spec.hood ? 'Hood front' : 'Waistband' });
+  const hoodCord = spec.hood && spec.hoodStyle === 'drawcord';
+  if (hoodCord || spec.waistband === 'drawcord' || spec.hemFinish === 'drawcord') rows.push({ item: 'Drawcord', spec: '8 mm flat cotton cord, metal aglets', color: spec.colorTrim, placement: hoodCord ? 'Hood' : 'Waist' });
+  if (hoodCord || spec.waistband === 'drawcord') rows.push({ item: 'Eyelets', spec: '2 x 10 mm metal eyelets', color: 'Gunmetal', placement: hoodCord ? 'Hood front' : 'Waistband' });
   if (spec.waistband === 'elastic' || spec.waistband === 'drawcord' || spec.hemFinish === 'elastic') rows.push({ item: 'Elastic', spec: '35 mm woven elastic', color: 'White', placement: 'Waistband' });
   if (g === 'bottom' && spec.waistband === 'fitted') rows.push({ item: 'Fly zip', spec: '#4.5 metal closed-end', color: spec.colorTrim, placement: 'Front fly' });
   if (spec.pocket !== 'none' && g !== 'top') rows.push({ item: 'Pocketing', spec: 'Poly/cotton 65/35, 110 gsm', color: 'Match', placement: 'Pocket bags' });
@@ -329,7 +339,7 @@ export function defaultConstruction(spec) {
     if (spec.neckline === 'v-neck') notes.push('Neckline: mitred V rib band, twin-needle coverstitch.');
     if (spec.neckline === 'scoop') notes.push('Neckline: self binding 1 cm, single-needle topstitch.');
     if (spec.neckline === 'collar') notes.push('Collar: fused two-piece collar with stand, 1 mm edge stitch.');
-    if (spec.hood) notes.push('Hood: two-piece with centre panel, self-lined, drawcord channel at face opening.');
+    if (spec.hood) notes.push(`Hood: ${spec.hoodPanels === '2-panel' ? 'two-piece with centre seam' : 'three-piece with centre panel'}, self-lined. ${{ drawcord: 'Drawcord channel at face opening, 2 metal eyelets.', plain: 'Clean face opening with 2.5 cm twin-needle facing, no drawcord.', crossover: 'Front edges cross over 6 cm at centre front and are caught in the neck seam, no drawcord.', scuba: 'High funnel front to chin with centre-front seam, twin-needle face opening, no drawcord.' }[spec.hoodStyle]}`);
     if (spec.cuffs === 'rib') notes.push('Cuffs: 1x1 rib, 7 cm finished, attached with overlock.');
     if (spec.cuffs === 'hemmed') notes.push('Sleeve hem: 2 cm turn-up, twin-needle coverstitch.');
     if (spec.cuffs === 'button-cuff') notes.push('Cuffs: fused barrel cuff with 1 button and sleeve placket.');
@@ -342,7 +352,7 @@ export function defaultConstruction(spec) {
   }
   if (spec.closure === 'full-zip') notes.push('Centre front: zip set behind facing, 6 mm edge stitch both sides.');
   if (spec.closure === 'buttons' && g === 'top') notes.push('Front placket: 3 cm box placket, buttonholes vertical, 9 cm spacing.');
-  if (spec.pocket === 'kangaroo') notes.push('Kangaroo pocket: single needle edge stitch, bartacks at pocket mouths.');
+  if (spec.pocket === 'kangaroo') notes.push('Kangaroo pocket: twin needle top edge and pocket mouths, bartacks at both ends of each mouth, bottom edge caught in the hem seam.');
   if (spec.pocket === 'cargo') notes.push('Cargo pockets: bellowed, with flap and snap, bartack corners.');
   if (spec.pocket === 'chest-patch' || spec.pocket === 'patch') notes.push('Patch pockets: double-needle topstitch, bartack top corners.');
   if (spec.hemFinish === 'rib') notes.push('Hem: 1x1 rib band, 6 cm finished.');
@@ -438,6 +448,14 @@ export function parseRequest(text, current) {
 
     if (/no hood|remove (the )?hood|without (a )?hood/.test(t)) { set('hood', false, 'Hood removed'); if (spec.neckline === 'none') spec.neckline = 'crew'; }
     else if (/\bhood\b|hooded|add (a )?hood/.test(t) && g === 'top') { set('hood', true, 'Hood added'); spec.neckline = 'none'; }
+    if (spec.hood) {
+      if (/cross[- ]?over|overlap(ping)? hood|wrap hood/.test(t)) set('hoodStyle', 'crossover', 'Crossover hood');
+      else if (/scuba|funnel hood|high[- ]neck hood|ninja/.test(t)) set('hoodStyle', 'scuba', 'Scuba hood');
+      else if (/no (draw)?(cord|string)s?|without (draw)?(cord|string)s?|plain hood/.test(t)) set('hoodStyle', 'plain', 'Hood without drawcord');
+      else if (/(draw)?(cord|string)s?\b/.test(t) && /hood/.test(t)) set('hoodStyle', 'drawcord', 'Hood with drawcord');
+      if (/(2|two)[- ](panel|piece) hood/.test(t)) set('hoodPanels', '2-panel', 'Two-panel hood');
+      else if (/(3|three)[- ](panel|piece) hood/.test(t)) set('hoodPanels', '3-panel', 'Three-panel hood');
+    }
 
     if (/rib(bed)? cuffs?/.test(t)) set('cuffs', 'rib', 'Rib cuffs');
     if (/rib(bed)? hem|rib(bed)? waistband|hem band/.test(t)) set('hemFinish', 'rib', 'Rib hem band');

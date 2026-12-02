@@ -1,4 +1,4 @@
-import { CATEGORIES, SIZES, BASE_SIZE, gradedTable, billOfMaterials, defaultConstruction, graphicPlacementText } from '/shared/spec.js';
+import { CATEGORIES, SIZES, BASE_SIZE, gradedTable, billOfMaterials, defaultConstruction, graphicPlacementText, HOOD_STYLES } from '/shared/spec.js';
 import { renderFlats } from './sketch.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -30,7 +30,7 @@ export function renderTechPack(spec, { revisions = [], snapshots = [] } = {}) {
 
   const features = [
     ['Category', CATEGORIES[spec.category].label], ['Fit', cap(spec.fit)], ['Fabric', `${spec.fabric}, ${spec.gsm} gsm`],
-    spec.neckline !== 'none' && ['Neckline', cap(spec.neckline)], spec.hood && ['Hood', 'Yes, with drawcord'],
+    spec.neckline !== 'none' && ['Neckline', cap(spec.neckline)], spec.hood && ['Hood', `${HOOD_STYLES[spec.hoodStyle]}, ${spec.hoodPanels}`],
     spec.sleeve !== 'none' && ['Sleeve', cap(spec.sleeve)], spec.cuffs !== 'none' && ['Cuffs', cap(spec.cuffs)],
     spec.closure !== 'none' && ['Closure', cap(spec.closure)], spec.pocket !== 'none' && ['Pockets', cap(spec.pocket)],
     spec.waistband !== 'none' && ['Waistband', cap(spec.waistband)], ['Hem', cap(spec.hemFinish)],
