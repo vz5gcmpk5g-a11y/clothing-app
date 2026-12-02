@@ -105,9 +105,22 @@ class Canvas {
   }
   // Marks where colour panels for an area go: above its base fabric, below its stitching and trims.
   slot(name) { this.out.push(`<!--slot:${name}-->`); }
+  // Fold shading is baked into an opaque gradient of the fabric colour. (Black and white
+  // gradients with transparency were dropped by some PDF printers, which turned the garment grey.)
+  shadeFill(fill) {
+    if (this.line_ || !/^#[0-9a-f]{6}$/i.test(fill)) return fill;
+    const key = fill.toLowerCase();
+    if (!this.grads) this.grads = {};
+    if (!this.grads[key]) {
+      const n = parseInt(key.slice(1), 16), rgb = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+      const mix = (t, a2) => '#' + rgb.map(v => Math.round(v + (t - v) * a2).toString(16).padStart(2, '0')).join('');
+      const id = this.id + 's' + key.slice(1);
+      this.grads[key] = { id, svg: `<linearGradient id="${id}" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="${mix(0, 0.2)}"/><stop offset="0.2" stop-color="${key}"/><stop offset="0.55" stop-color="${mix(255, 0.07)}"/><stop offset="0.82" stop-color="${key}"/><stop offset="1" stop-color="${mix(0, 0.2)}"/></linearGradient>` };
+    }
+    return `url(#${this.grads[key].id})`;
+  }
   defs() {
-    if (this.line_) return '';
-    return `<defs><linearGradient id="${this.id}h" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="#000" stop-opacity="0.2"/><stop offset="0.2" stop-color="#000" stop-opacity="0"/><stop offset="0.55" stop-color="#fff" stop-opacity="0.07"/><stop offset="0.82" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity="0.2"/></linearGradient><linearGradient id="${this.id}v" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0.06"/><stop offset="0.7" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity="0.1"/></linearGradient></defs>`;
+    return this.grads ? `<defs>${Object.values(this.grads).map(o => o.svg).join('')}</defs>` : '';
   }
   track(...ps) { for (const p of ps) { this.minX = Math.min(this.minX, p.x); this.maxX = Math.max(this.maxX, p.x); this.minY = Math.min(this.minY, p.y); this.maxY = Math.max(this.maxY, p.y); } }
   path(d, { fill = 'none', stroke = OUTLINE, w = 0.28, dash = null, opacity = 1, join = 'round' } = {}) {
@@ -115,8 +128,7 @@ class Canvas {
   }
   // Filled panel with fold shading in colour mode
   panel(d, fill = this.fill, w = 0.28) {
-    this.path(d, { fill, w });
-    if (!this.line_) { this.path(d, { fill: `url(#${this.id}h)`, stroke: 'none', w: 0 }); this.path(d, { fill: `url(#${this.id}v)`, stroke: 'none', w: 0 }); }
+    this.path(d, { fill: this.shadeFill(fill), w });
   }
   line(a, b, opts = {}) { this.path(`M ${pt(a)} L ${pt(b)}`, { stroke: this.ink, w: 0.18, ...opts }); }
   seam(a, b, opts = {}) { this.path(`M ${pt(a)} L ${pt(b)}`, { stroke: OUTLINE, w: 0.2, ...opts }); }
@@ -1015,8 +1027,7 @@ function drawDetails(c, spec, view) {
     const mm = /^<!--slot:(.+)-->$/.exec(s);
     if (!mm || !fills[mm[1]]) return s;
     const f = fills[mm[1]];
-    const shadeOver = c.line_ ? '' : `<path d="${f.d}" fill="url(#${c.id}h)"/><path d="${f.d}" fill="url(#${c.id}v)"/>`;
-    return `<g clip-path="${f.clip}">${f.parts.join('')}</g>${shadeOver}<path d="${f.d}" fill="none" stroke="${OUTLINE}" stroke-width="0.28" stroke-linejoin="round"/>`;
+    return `<g clip-path="${f.clip}">${f.parts.join('')}</g><path d="${f.d}" fill="none" stroke="${OUTLINE}" stroke-width="0.28" stroke-linejoin="round"/>`;
   });
   c.out.unshift(`<defs>${Object.values(clips).join('')}</defs>`);
   c.out.push(...marks);
@@ -1039,7 +1050,7 @@ function drawSkirt(c, spec, view, codes, dims) {
   const elastic = spec.waistband === 'elastic' || spec.waistband === 'drawcord';
   c.track(wR, mir(wR), hR, heR, mir(heR), P(0, bl + dip));
   c.panel(`M ${pt(mir(wR))} L ${pt(wR)} Q ${pt(P(hR.x + 0.3, hipY * 0.5))} ${pt(hR)} L ${pt(heR)} Q ${pt(P(0, bl + dip * 2))} ${pt(mir(heR))} L ${pt(mir(hR))} Q ${pt(P(-hR.x - 0.3, hipY * 0.5))} ${pt(mir(wR))} Z`);
-  c.geo.body = c.out[c.out.length - (c.line_ ? 1 : 3)].match(/d="([^"]*)"/)[1]; c.geo.edge = [...qpts(wR, P(hR.x + 0.3, hipY * 0.5), hR, 8), heR];
+  c.geo.body = c.out[c.out.length - 1].match(/d="([^"]*)"/)[1]; c.geo.edge = [...qpts(wR, P(hR.x + 0.3, hipY * 0.5), hR, 8), heR];
   {
     const F = c.geo.focus, sq = (cx, cy, r) => ({ x: cx - r, y: cy - r, w: r * 2, h: r * 2 });
     F.waist = sq(m.waistWidth / 4, 9, Math.min(m.waistWidth / 4 + 4, 14));
