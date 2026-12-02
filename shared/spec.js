@@ -259,7 +259,7 @@ export function defaultConstruction(spec) {
 
 const COLORS = {
   black: '#1d1d1f', white: '#f4f4f2', 'off white': '#ece8dc', cream: '#efe6d2', ecru: '#e8dfc8', beige: '#d6c4a4', sand: '#cdb891',
-  khaki: '#a99a6b', camel: '#b8864b', brown: '#6b4a32', chocolate: '#4a2f22', grey: '#8a8d91', gray: '#8a8d91', charcoal: '#3b3d40',
+  khaki: '#a99a6b', tan: '#c19a6b', taupe: '#8b7d6b', mocha: '#7b5a45', ivory: '#f3eedf', indigo: '#2e3a6e', denim: '#3d5a80', 'washed black': '#3a3a3c', lime: '#a8c94a', gold: '#c9a227', silver: '#b8b8bc', camel: '#b8864b', brown: '#6b4a32', chocolate: '#4a2f22', grey: '#8a8d91', gray: '#8a8d91', charcoal: '#3b3d40',
   'heather grey': '#a7a9ac', navy: '#1f2a44', blue: '#2f5fa8', 'light blue': '#9cc3e6', 'sky blue': '#8ec5ea', 'royal blue': '#2846a8', teal: '#1f7a7a',
   green: '#2f7a46', olive: '#5d6236', 'forest green': '#234d33', sage: '#9caf88', mint: '#a8dcc0', red: '#b8302e', burgundy: '#6e1f2b',
   maroon: '#5e1d24', pink: '#e8a3b8', 'hot pink': '#e0457b', rose: '#d48a95', purple: '#5e3a87', lilac: '#bda6d6', lavender: '#c4b5e0',
@@ -358,6 +358,7 @@ export function parseRequest(text, current) {
   }
   if (g === 'dress') {
     if (/a-line|flared|skater/.test(t)) { m.hemWidth = Math.round(m.waistWidth * 2); changes.push('Flared skirt'); }
+    if (/gathered|tiered|full skirt/.test(t)) { m.hemWidth = Math.round(m.waistWidth * 2.8); changes.push('Gathered full skirt'); }
     if (/shift|straight dress|column/.test(t)) { m.waistWidth = m.chestWidth; m.hemWidth = m.chestWidth + 4; changes.push('Straight shift shape'); }
     if (/maxi/.test(t)) { m.bodyLength = 135; changes.push('Maxi length'); }
     if (/midi/.test(t)) { m.bodyLength = 112; changes.push('Midi length'); }
@@ -420,7 +421,7 @@ export function parseRequest(text, current) {
     const less = /(shorter|narrower|smaller|less|reduce|decrease|tighter|slimmer|shallower|higher|take in)/.test(clause) || (key === 'bodyLength' && /crop/.test(clause));
     const before = m[key];
     if (num && (more || less) && !/\bto\b/.test(clause)) m[key] = before + (more ? 1 : -1) * toCm(+num[1], num[2]);
-    else if (num && (/\bto\b|=|\bat\b|\bset\b|\bmake\b|\bshould be\b|\bof\b/.test(clause) || num[2])) m[key] = toCm(+num[1], num[2]);
+    else if (num && (/\bto\b|=|\bat\b|\bset\b|\bmake\b|\bshould be\b|\bof\b/.test(clause) || num[2] || /^[a-z ]{2,30}:?\s*\d+(\.\d+)?$/.test(clause.trim()))) m[key] = toCm(+num[1], num[2]);
     else if (/cropped|crop/.test(clause) && key === 'bodyLength') m[key] = before - (g === 'top' ? 12 : 8);
     else if (more && !num) m[key] = before + (key.includes('Width') ? 2 : 3);
     else if (less && !num) m[key] = before - (key.includes('Width') ? 2 : 3);

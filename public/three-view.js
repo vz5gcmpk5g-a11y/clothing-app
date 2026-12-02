@@ -66,6 +66,39 @@ function tube(p0, p1, radii, { seg = 40, depth = 0.85 } = {}) {
   return g;
 }
 
+// ---- Surface sampling for seams and stitch lines ----
+function ringPoint(r, t, power = 2.2, scale = 1) {
+  const s = Math.sin(t), c = Math.cos(t);
+  const sx = Math.sign(s) * Math.abs(s) ** (2 / power), cz = Math.sign(c) * Math.abs(c) ** (2 / power);
+  const k = (r.r ? r.r(t) : 1) * scale;
+  return new THREE.Vector3((r.cx || 0) + r.a * sx * k, r.yAt ? r.yAt(t) : r.y, (r.cz || 0) + r.b * cz * k);
+}
+// Point at height y on a stack of rings (rings ordered top to bottom), angle t.
+function sampleRings(rings, y, t, power = 2.2, scale = 1.006) {
+  const ys = rings.map(r => r.yAt ? r.yAt(t) : r.y);
+  let i = 0;
+  while (i < rings.length - 2 && y < ys[i + 1]) i++;
+  const u = Math.min(1, Math.max(0, (ys[i] - y) / ((ys[i] - ys[i + 1]) || 1)));
+  const a = ringPoint(rings[i], t, power, scale), b = ringPoint(rings[i + 1], t, power, scale);
+  return a.lerp(b, u).setY(y);
+}
+function ringLoop(rings, y, { power = 2.2, scale = 1.006, t0 = -Math.PI, t1 = Math.PI, seg = 96 } = {}) {
+  const out = [];
+  for (let j = 0; j <= seg; j++) out.push(sampleRings(rings, y, t0 + (t1 - t0) * j / seg, power, scale));
+  return out;
+}
+function tubePoint(p0, p1, t, r, theta, depth = 0.85, scale = 1.02) {
+  const axis = new THREE.Vector3().subVectors(p1, p0);
+  const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, -1, 0), axis.clone().normalize());
+  const v = new THREE.Vector3(Math.sin(theta) * r * scale, -t * axis.length(), Math.cos(theta) * r * depth * scale);
+  return v.applyQuaternion(q).add(p0);
+}
+function tubeLoop(p0, p1, t, r, depth = 0.85, scale = 1.02) {
+  const out = [];
+  for (let j = 0; j <= 48; j++) out.push(tubePoint(p0, p1, t, r, -Math.PI + 2 * Math.PI * j / 48, depth, scale));
+  return out;
+}
+
 export function create3D(container) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
   renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
@@ -115,8 +148,14 @@ export function create3D(container) {
       zip: new THREE.MeshStandardMaterial({ color: 0x3a3a3a, roughness: 0.4, metalness: 0.6 }),
       metal: new THREE.MeshStandardMaterial({ color: 0xb8b8b8, roughness: 0.3, metalness: 0.9 }),
       cord: mk(spec.colorTrim === spec.colorMain ? '#eeeeee' : spec.colorTrim, null, 0.7),
+      stitch: new THREE.LineDashedMaterial({ color: spec.stitchColor || (new THREE.Color(spec.colorMain).getHSL({}).l < 0.3 ? new THREE.Color(spec.colorMain).lerp(new THREE.Color('#ffffff'), 0.45) : new THREE.Color(spec.colorMain).multiplyScalar(0.45)), dashSize: 0.55, gapSize: 0.4, transparent: true, opacity: 0.95 }),
+      seam: new THREE.LineBasicMaterial({ color: new THREE.Color(spec.colorMain).multiplyScalar(0.35), transparent: true, opacity: 0.7 }),
     };
   }
+
+  function stitch(root, M, pts) { if (pts.length < 2) return; const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), M.stitch); l.computeLineDistances(); root.add(l); }
+  function seam(root, M, pts) { if (pts.length < 2) return; root.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), M.seam)); }
+  const range = (a, b, step = 1.5) => { const out = []; const n = Math.max(1, Math.round(Math.abs(b - a) / step)); for (let i = 0; i <= n; i++) out.push(a + (b - a) * i / n); return out; };
 
   function buildTop(spec, M, root) {
     const m = spec.measurements;
@@ -145,7 +184,10 @@ export function create3D(container) {
       if (hemBand) rings.push({ y: bodyEnd, a: aHem + (aWaist - aHem) * 0.05, b: aHem * DEPTH });
       else rings.push({ y: -m.bodyLength, a: aHem, b: aHem * DEPTH });
     }
+    // subtle fabric irregularity below the chest
+    rings.forEach((r, i) => { if (i >= 5 && !r.r) r.r = th => 1 + 0.011 * Math.sin(th * 7 + i * 1.3) + 0.005 * Math.sin(th * 17 + i * 2.1); });
     root.add(new THREE.Mesh(loft(rings), M.main));
+    const all = [...rings];
 
     if (isDress) {
       // skirt with soft folds proportional to flare
@@ -159,14 +201,39 @@ export function create3D(container) {
         sk.push({ y, a, b: a * (DEPTH + (1 - DEPTH) * Math.min(1, flare) * t * 0.6), r: th => 1 + amp * Math.sin(th * 9) });
       }
       root.add(new THREE.Mesh(loft(sk, { seg: 128, power: 2 }), M.main));
+      // waist seam + stitch, skirt hem stitch, centre-back zip
+      seam(root, M, ringLoop(rings, waistY + 0.05));
+      stitch(root, M, ringLoop(rings, waistY + 0.7));
+      stitch(root, M, ringLoop(sk, -m.bodyLength + 2.2, { power: 2, scale: 1.006, seg: 160 }));
+      seam(root, M, range(-2, waistY - 18).map(y => y > waistY ? sampleRings(rings, y, Math.PI) : sampleRings(sk, y, Math.PI, 2)));
+      all.push(...sk.slice(1));
     }
 
     if (hemBand) {
       root.add(new THREE.Mesh(loft([{ y: bodyEnd, a: aHem + (aWaist - aHem) * 0.05, b: aHem * DEPTH }, { y: -m.bodyLength, a: aHem * 0.97, b: aHem * DEPTH * 0.97 }]), M.trim));
     }
 
+    // Hem stitching
+    if (hemBand) { stitch(root, M, ringLoop(rings, bodyEnd + 0.5)); stitch(root, M, ringLoop(rings, bodyEnd + 1.0)); seam(root, M, ringLoop(rings, bodyEnd + 0.05)); }
+    else if (!isDress) { stitch(root, M, ringLoop(rings, -m.bodyLength + 2.2)); stitch(root, M, ringLoop(rings, -m.bodyLength + 2.75)); }
+    // Side seams (underarm to hem) and shoulder seams
+    for (const s of [1, -1]) {
+      const sideT = s * Math.PI / 2;
+      const yEnd = isDress ? -m.bodyLength : -m.bodyLength;
+      seam(root, M, range(-m.armholeDepth - 1, yEnd + 0.2).map(y => isDress && y < waistY ? sampleRings(all.slice(rings.length - 1), y, sideT, 2) : sampleRings(rings, y, sideT)));
+      if (spec.sleeveStyle !== 'raglan') seam(root, M, [0, 0.33, 0.66, 1].map(u => ringPoint(rings[0], sideT, 2.2, 1.01).lerp(ringPoint(rings[3], sideT, 2.2, 1.01), u)));
+    }
+    // Raglan seams run from the neckline to the underarm, front and back
+    if (spec.sleeveStyle === 'raglan' && spec.sleeve !== 'none') for (const s of [1, -1]) for (const back of [false, true]) {
+      const tStart = 0.95, tEnd = 1.45;
+      const pts = range(0, 1, 0.08).map(u => { const t = s * (tStart + (tEnd - tStart) * u); const th = back ? s * Math.PI - (t - s * 0) * 1 + 0 : t; const T = back ? s * (Math.PI - (tStart + (tEnd - tStart) * u)) : th; const y = -3 - (m.armholeDepth - 3) * u; return sampleRings(rings, y, T, 2.2, 1.008); });
+      seam(root, M, pts);
+      stitch(root, M, range(0, 1, 0.08).map(u => { const T = (back ? s * (Math.PI - (tStart + (tEnd - tStart) * u) + 0.06) : s * (tStart + (tEnd - tStart) * u - 0.06)); const y = -3 - (m.armholeDepth - 3) * u; return sampleRings(rings, y, T, 2.2, 1.01); }));
+    }
+
     // Neck finish
     if (!spec.hood && (spec.neckline === 'crew' || spec.neckline === 'v-neck')) {
+      stitch(root, M, range(-Math.PI, Math.PI, 0.1).map(t => ringPoint({ yAt: tt => neckY(tt) - 2.6, a: aNeck + 1.6, b: aNeck * 0.85 + 1.5, cz: -1 }, t, 2.2, 1.02)));
       root.add(new THREE.Mesh(loft([{ yAt: neckY, a: aNeck, b: aNeck * 0.85, cz: -1 }, { yAt: t => neckY(t) - 2, a: aNeck + 1, b: aNeck * 0.85 + 0.9, cz: -1 }], { scale: 1.01 }), M.trim));
     }
     if (spec.neckline === 'mock') {
@@ -186,15 +253,45 @@ export function create3D(container) {
       const r1 = (2 * m.sleeveOpening) / (2 * Math.PI);
       const ang = { short: 38, elbow: 30, 'three-quarter': 25, long: 18 }[spec.sleeve] * Math.PI / 180;
       for (const s of [1, -1]) {
-        const p0 = new THREE.Vector3(s * (aSh - r0 * 0.75), -slope - r0 * 0.62, 0);
+        const drop = spec.sleeveStyle === 'drop-shoulder' ? 1 : 0;
+        const p0 = new THREE.Vector3(s * (aSh - r0 * 0.75 + drop), -slope - r0 * 0.62 - drop * 0.8, 0);
         const dir = new THREE.Vector3(s * Math.sin(ang), -Math.cos(ang), 0);
         const p1 = p0.clone().addScaledVector(dir, m.sleeveLength + r0 * 0.4);
         const cuff = spec.cuffs === 'rib' ? 7 : spec.cuffs === 'button-cuff' ? 6 : 0;
         const L = m.sleeveLength + r0 * 0.4;
         const tc = cuff ? 1 - cuff / L : 1;
-        const rAt = t => r0 + (r1 - r0) * Math.min(1, t ** 0.8);
-        root.add(new THREE.Mesh(tube(p0, p1, [[0, r0], [0.15, r0 * 0.96], [0.5, rAt(0.5)], [tc, rAt(tc) * (cuff ? 1.05 : 1)]].filter(x => x[0] <= tc)), M.main));
-        if (cuff) root.add(new THREE.Mesh(tube(p0, p1, [[tc, rAt(tc) * 0.98], [1, r1 * 0.94]]), spec.cuffs === 'rib' ? M.trim : M.trim));
+        const rAt = t => r0 + (r1 - r0) * Math.min(1, Math.max(0, t) ** 0.8);
+        root.add(new THREE.Mesh(tube(p0, p1, [[-0.07, r0 * 0.35], [-0.035, r0 * 0.8], [0, r0], [0.15, r0 * 0.96], [0.5, rAt(0.5)], [tc, rAt(tc) * (cuff ? 1.05 : 1)]].filter(x => x[0] <= tc)), M.main));
+        if (cuff) root.add(new THREE.Mesh(tube(p0, p1, [[tc, rAt(tc) * 0.98], [1, r1 * 0.94]]), M.trim));
+        // armhole seam + topstitch, cuff seams, sleeve hem stitch
+        if (spec.sleeveStyle !== 'raglan') {
+          // trace where the sleeve leaves the body: march along the sleeve for each angle
+          const seamPts = [], stPts = [];
+          for (let j = 0; j <= 64; j++) {
+            const th = -Math.PI + 2 * Math.PI * j / 64;
+            for (let t = -0.07; t < 0.6; t += 0.004) {
+              const P = tubePoint(p0, p1, t, rAt(Math.max(0, t)), th, 0.85, 1.0);
+              if (P.y > rings[0].y) continue;
+              const q = sampleRings(rings, P.y, Math.atan2(P.x, P.z), 2.2, 1.0);
+              if (P.x * P.x + P.z * P.z > q.x * q.x + q.z * q.z) {
+                if (P.y > -slope - 0.3) break;
+                seamPts.push(tubePoint(p0, p1, t, rAt(Math.max(0, t)), th, 0.85, 1.025));
+                stPts.push(tubePoint(p0, p1, t + 0.8 / L, rAt(t + 0.8 / L), th, 0.85, 1.03));
+                break;
+              }
+            }
+          }
+          seam(root, M, seamPts); stitch(root, M, stPts);
+        }
+        if (cuff) { seam(root, M, tubeLoop(p0, p1, tc, rAt(tc) * 1.0)); stitch(root, M, tubeLoop(p0, p1, tc - 0.6 / L, rAt(tc) * 1.03)); }
+        else { stitch(root, M, tubeLoop(p0, p1, 1 - 2.2 / L, rAt(1 - 2.2 / L))); stitch(root, M, tubeLoop(p0, p1, 1 - 2.7 / L, rAt(1 - 2.7 / L))); }
+        // underarm sleeve seam
+        seam(root, M, range(0.15, tc, 0.05).map(t => tubePoint(p0, p1, t, rAt(t), -s * Math.PI / 2 - s * 0.6)));
+        // compression creases above the cuff on long sleeves
+        if (spec.sleeve === 'long') for (const k of [0.62, 0.7, 0.78]) if (k < tc) {
+          const ring = []; for (let j = 0; j <= 20; j++) { const th = -0.9 + 1.8 * j / 20; ring.push(tubePoint(p0, p1, k + 0.012 * Math.sin(j), rAt(k), th + (s > 0 ? Math.PI / 2 : -Math.PI / 2), 0.85, 1.015)); }
+          root.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(ring), new THREE.LineBasicMaterial({ color: new THREE.Color(spec.colorMain).multiplyScalar(0.6), transparent: true, opacity: 0.5 })));
+        }
       }
     }
 
@@ -235,6 +332,22 @@ export function create3D(container) {
     if (spec.pocket === 'kangaroo') {
       const bottom = -m.bodyLength + hemBand + 1.5, top = bottom + 21;
       root.add(surface(top, bottom, 0.62, 1.03, M.panel));
+      const P = (t, y, sc = 1.042) => sampleRings(rings, y, t, 2.2, sc);
+      const outline = (inset, sc) => [
+        ...range(-0.36 + inset, 0.36 - inset, 0.04).map(t => P(t, top - inset * 8, sc)),
+        ...range(0, 1, 0.1).map(u => P(0.36 - inset + (0.24) * u, top - inset * 8 - 13 * u, sc)),
+        ...range(top - inset * 8 - 13, bottom + inset * 8, 1).map(y => P(0.6 - inset, y, sc)),
+        ...range(0.6 - inset, -0.6 + inset, 0.04).map(t => P(t, bottom + inset * 8, sc)),
+        ...range(bottom + inset * 8, top - inset * 8 - 13, 1).map(y => P(-0.6 + inset, y, sc)),
+        ...range(0, 1, 0.1).map(u => P(-0.6 + inset + 0.24 * u, top - inset * 8 - 13 + 13 * u, sc)),
+      ];
+      seam(root, M, outline(0, 1.036));
+      stitch(root, M, outline(0.08, 1.04));
+      // hand-opening edges get a second row and bartacks
+      for (const sg of [1, -1]) {
+        stitch(root, M, range(0, 1, 0.1).map(u => P(sg * (0.36 + 0.24 * u + 0.1), top - 13 * u - 0.3, 1.04)));
+        for (const [t, y] of [[0.36, top], [0.6, top - 13]]) { const a = P(sg * (t - 0.03), y - 0.6, 1.045), b = P(sg * (t + 0.03), y - 0.6, 1.045); root.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([a, b]), new THREE.LineBasicMaterial({ color: M.stitch.color }))); }
+      }
     }
     if (spec.pocket === 'chest-patch') {
       root.add(surface(-m.armholeDepth + 1, -m.armholeDepth - 11, 0.17, 1.02, M.panel, 2.2, 0.42));
@@ -243,6 +356,7 @@ export function create3D(container) {
     if (spec.closure === 'half-zip') root.add(surface(-drop, -drop - 20, 0.018, 1.03, M.zip));
     if (spec.closure === 'buttons' && group(spec) === 'top') {
       root.add(surface(-drop, -m.bodyLength, 0.05, 1.012, M.main));
+      for (const s of [1, -1]) stitch(root, M, range(-drop - 0.5, -m.bodyLength + 0.5).map(y => { const p = sampleRings(rings, y, s * 0.045, 2.2, 1.015); return p; }));
       for (let y = -drop - 2; y > -m.bodyLength + 3; y -= 9) {
         const b = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.65, 0.35, 16), M.trim);
         const r = -y <= m.armholeDepth ? bChest : (-y <= -waistY ? semi(m.waistWidth) * DEPTH : semi(m.hemWidth) * DEPTH);
@@ -281,6 +395,23 @@ export function create3D(container) {
       const box = new THREE.Mesh(new THREE.BoxGeometry(1.4, 18, 13), M.panel);
       box.position.set(s * (legX + rT * 0.95), -m.rise - 14, 0); root.add(box);
     }
+    const upper = [{ y: 0, a: aW, b: aW * DEPTH }, { y: hipY, a: aH, b: aH * DEPTH * 1.02 }, { y: -m.rise + 2, a: legX + rT * 0.98, b: rT * 1.05 }];
+    const wbRings = [{ y: 0.3, a: aW * 1.01, b: aW * DEPTH * 1.01 }, { y: -4, a: aW * 1.01 + 0.2, b: aW * DEPTH * 1.01 }];
+    stitch(root, M, ringLoop(wbRings, -0.5, { scale: 1.01 })); stitch(root, M, ringLoop(wbRings, -3.5, { scale: 1.01 }));
+    // centre front fly / seam, centre back seam
+    seam(root, M, range(-4, -m.rise + 2.5).map(y => sampleRings(upper, y, 0)));
+    seam(root, M, range(-4, -m.rise + 2.5).map(y => sampleRings(upper, y, Math.PI)));
+    if (spec.waistband === 'fitted') stitch(root, M, [...range(-4.2, -m.rise + 9).map(y => sampleRings(upper, y, 0.17, 2.2, 1.01)), ...[0.13, 0.08, 0.03].map((t, i) => sampleRings(upper, -m.rise + 7.5 - i * 1.2, t, 2.2, 1.01))]);
+    // front pocket openings
+    if (spec.pocket === 'side-seam' || spec.pocket === 'cargo') for (const s of [1, -1]) seam(root, M, range(0, 1, 0.1).map(u => sampleRings(upper, -4 - u * (Math.abs(hipY) - 4), s * (0.95 + 0.6 * u ** 1.5), 2.2, 1.01)));
+    // leg hems + outseams
+    for (const s of [1, -1]) {
+      const p0 = new THREE.Vector3(s * legX, -m.rise + 4, 0), p1 = new THREE.Vector3(s * (legX + legLen * 0.03), -m.rise - legLen + 2, 0.5);
+      const L = p0.distanceTo(p1), rAt = t => t < 0.08 ? rT : t < 0.5 ? rT + (rL - rT) * ((t - 0.08) / 0.42) * 0.5 : rT + (rL - rT) * (0.5 + 0.5 * (t - 0.5) / 0.5);
+      if (!elastic) { stitch(root, M, tubeLoop(p0, p1, 1 - 2.5 / L, rAt(1 - 2.5 / L), 0.95)); stitch(root, M, tubeLoop(p0, p1, 1 - 3 / L, rAt(1 - 3 / L), 0.95)); }
+      seam(root, M, range(0.05, 1, 0.05).map(t => tubePoint(p0, p1, t, rAt(t), s * Math.PI / 2, 0.95, 1.015)));
+      seam(root, M, range(0.05, 1, 0.05).map(t => tubePoint(p0, p1, t, rAt(t), -s * Math.PI / 2, 0.95, 1.015)));
+    }
     return { top: 2, bottom: -m.bodyLength, width: m.hipWidth };
   }
 
@@ -297,6 +428,11 @@ export function create3D(container) {
     }
     root.add(new THREE.Mesh(loft(rings, { seg: 128, power: 2 }), M.main));
     root.add(new THREE.Mesh(loft([{ y: 0.3, a: aW * 1.01, b: aW * DEPTH * 1.01 }, { y: -4, a: aW * 1.02, b: aW * DEPTH * 1.02 }]), M.trim));
+    const wbRings = [{ y: 0.3, a: aW * 1.01, b: aW * DEPTH * 1.01 }, { y: -4, a: aW * 1.02, b: aW * DEPTH * 1.02 }];
+    stitch(root, M, ringLoop(wbRings, -0.5, { scale: 1.01 })); stitch(root, M, ringLoop(wbRings, -3.5, { scale: 1.01 }));
+    stitch(root, M, ringLoop(rings, -m.bodyLength + 2.2, { power: 2, seg: 160 }));
+    seam(root, M, range(-4, -m.bodyLength).map(y => sampleRings(rings, y, Math.PI, 2)));
+    for (const s of [1, -1]) seam(root, M, range(-4, -m.bodyLength).map(y => sampleRings(rings, y, s * Math.PI / 2, 2)));
     return { top: 2, bottom: -m.bodyLength, width: m.hemWidth * 0.8 };
   }
 

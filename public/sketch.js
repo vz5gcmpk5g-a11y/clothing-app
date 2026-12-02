@@ -1,9 +1,12 @@
 // Parametric technical flat sketch. Every line is computed from the spec's
 // measurements (cm), so a change to any measurement redraws the same design.
+// Draws construction detail a factory needs: seams, topstitching, bartacks,
+// buttonholes, eyelets, darts, yokes, plackets, labels and fold shading.
 import { group, gradedTable } from '/shared/spec.js';
 
 const OUTLINE = '#141414';
 const ACCENT = '#d4462f';
+let UID = 0;
 
 function lum(hex) {
   const n = parseInt(hex.slice(1), 16);
@@ -20,8 +23,12 @@ const P = (x, y) => ({ x, y });
 const mir = p => P(-p.x, p.y);
 const pt = p => `${f2(p.x)},${f2(p.y)}`;
 const add = (a, b, k = 1) => P(a.x + b.x * k, a.y + b.y * k);
+const sub = (a, b) => P(a.x - b.x, a.y - b.y);
 const lerp = (a, b, t) => P(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
+const norm = v => { const L = Math.hypot(v.x, v.y) || 1; return P(v.x / L, v.y / L); };
+const perp = v => P(-v.y, v.x);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const poly = pts => pts.map((p, i) => `${i ? 'L' : 'M'} ${pt(p)}`).join(' ');
 
 // Smooth curve through points (Catmull-Rom converted to cubic Bezier), no leading M.
 function spline(pts) {
@@ -34,33 +41,95 @@ function spline(pts) {
   }
   return d;
 }
+// Quadratic bezier sampled into points (for parallel stitch lines along curves)
+function qpts(a, ctrl, b, n = 16) {
+  const out = [];
+  for (let i = 0; i <= n; i++) { const t = i / n; out.push(P((1 - t) ** 2 * a.x + 2 * (1 - t) * t * ctrl.x + t * t * b.x, (1 - t) ** 2 * a.y + 2 * (1 - t) * t * ctrl.y + t * t * b.y)); }
+  return out;
+}
+// Offset a polyline sideways by d (positive = to the left of travel direction)
+function offset(pts, d) {
+  return pts.map((p, i) => {
+    const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
+    const n = perp(norm(sub(b, a)));
+    return add(p, n, d);
+  });
+}
+// U-shaped neckline polyline from (-w,0) to (w,0) with depth dd
+function neckPts(w, dd, n = 24, y0 = 0) {
+  const out = [];
+  for (let i = 0; i <= n; i++) {
+    const x = -w + (2 * w * i) / n;
+    out.push(P(x, y0 + dd * Math.pow(Math.max(0, 1 - Math.abs(x / w) ** 2.3), 0.72)));
+  }
+  return out;
+}
 
 class Canvas {
   constructor(spec, mode) {
+    this.id = 'g' + (++UID);
     this.out = [];
-    this.fill = mode === 'line' ? '#ffffff' : spec.colorMain;
-    this.trim = mode === 'line' ? '#f3f3f3' : spec.colorTrim;
-    this.dark = mode !== 'line' && lum(spec.colorMain) < 0.18;
+    this.line_ = mode === 'line';
+    this.fill = this.line_ ? '#ffffff' : spec.colorMain;
+    this.trim = this.line_ ? '#f3f3f3' : spec.colorTrim;
+    this.dark = !this.line_ && lum(spec.colorMain) < 0.18;
     this.ink = this.dark ? 'rgba(255,255,255,0.72)' : 'rgba(20,20,20,0.85)';
-    this.inner = mode === 'line' ? '#e9e9e9' : shade(spec.colorMain, this.dark ? 0.18 : -0.28);
+    this.inner = this.line_ ? '#e9e9e9' : shade(spec.colorMain, this.dark ? 0.18 : -0.28);
+    this.st = spec.stitchColor || (this.line_ ? '#3a3a3a' : this.dark ? 'rgba(255,255,255,0.55)' : 'rgba(20,20,20,0.6)');
+    this.stW = spec.stitchColor ? 0.17 : 0.13;
+    this.metal = '#a9a9a9';
     this.minX = Infinity; this.maxX = -Infinity; this.minY = Infinity; this.maxY = -Infinity;
+  }
+  defs() {
+    if (this.line_) return '';
+    return `<defs><linearGradient id="${this.id}h" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="#000" stop-opacity="0.2"/><stop offset="0.2" stop-color="#000" stop-opacity="0"/><stop offset="0.55" stop-color="#fff" stop-opacity="0.07"/><stop offset="0.82" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity="0.2"/></linearGradient><linearGradient id="${this.id}v" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0.06"/><stop offset="0.7" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity="0.1"/></linearGradient></defs>`;
   }
   track(...ps) { for (const p of ps) { this.minX = Math.min(this.minX, p.x); this.maxX = Math.max(this.maxX, p.x); this.minY = Math.min(this.minY, p.y); this.maxY = Math.max(this.maxY, p.y); } }
   path(d, { fill = 'none', stroke = OUTLINE, w = 0.28, dash = null, opacity = 1, join = 'round' } = {}) {
     this.out.push(`<path d="${d}" fill="${fill}" stroke="${stroke}" stroke-width="${w}" stroke-linejoin="${join}" stroke-linecap="round"${dash ? ` stroke-dasharray="${dash}"` : ''}${opacity < 1 ? ` opacity="${opacity}"` : ''}/>`);
   }
-  shape(pts, opts) { this.track(...pts); this.path(`M ${pts.map(pt).join(' L ')} Z`, opts); }
+  // Filled panel with fold shading in colour mode
+  panel(d, fill = this.fill, w = 0.28) {
+    this.path(d, { fill, w });
+    if (!this.line_) { this.path(d, { fill: `url(#${this.id}h)`, stroke: 'none', w: 0 }); this.path(d, { fill: `url(#${this.id}v)`, stroke: 'none', w: 0 }); }
+  }
   line(a, b, opts = {}) { this.path(`M ${pt(a)} L ${pt(b)}`, { stroke: this.ink, w: 0.18, ...opts }); }
-  stitch(a, b, opts = {}) { this.line(a, b, { dash: '0.7 0.5', w: 0.14, ...opts }); }
+  seam(a, b, opts = {}) { this.path(`M ${pt(a)} L ${pt(b)}`, { stroke: OUTLINE, w: 0.2, ...opts }); }
+  stitch(a, b, opts = {}) { this.path(`M ${pt(a)} L ${pt(b)}`, { stroke: this.st, w: this.stW, dash: '0.6 0.45', ...opts }); }
+  stitchPts(pts, opts = {}) { this.path(poly(pts), { stroke: this.st, w: this.stW, dash: '0.6 0.45', ...opts }); }
+  twin(a, b, gap = 0.5) { const n = perp(norm(sub(b, a))); this.stitch(a, b); this.stitch(add(a, n, gap), add(b, n, gap)); }
+  twinPts(pts, gap = 0.5) { this.stitchPts(pts); this.stitchPts(offset(pts, gap)); }
+  fold(d, opacity = 0.35) { this.path(d, { stroke: this.dark ? '#ffffff' : '#000000', w: 0.12, opacity: this.line_ ? 0.45 : opacity * (this.dark ? 0.6 : 0.5) }); }
+  bartack(p, angle = 0, len = 0.9) {
+    const d = P(Math.cos(angle) * len / 2, Math.sin(angle) * len / 2);
+    this.path(`M ${pt(sub(p, d))} L ${pt(add(p, d))}`, { stroke: this.st, w: 0.32 });
+  }
   circle(c, r, opts = {}) { this.out.push(`<circle cx="${f2(c.x)}" cy="${f2(c.y)}" r="${r}" fill="${opts.fill || this.trim}" stroke="${opts.stroke || OUTLINE}" stroke-width="${opts.w || 0.15}"/>`); }
+  button(c, r = 0.65, holes = 4) {
+    this.circle(c, r, { fill: this.line_ ? '#fff' : shade(this.trim, lum(this.trim) > 0.5 ? -0.08 : 0.15) });
+    this.circle(c, r * 0.7, { fill: 'none', w: 0.06 });
+    const k = r * 0.28;
+    const hs = holes === 4 ? [P(-k, -k), P(k, -k), P(-k, k), P(k, k)] : [P(-k, 0), P(k, 0)];
+    for (const h of hs) this.circle(add(c, h), r * 0.11, { fill: OUTLINE, stroke: 'none', w: 0 });
+  }
+  buttonhole(c, len = 1.6, vertical = true) {
+    const h = vertical ? P(0, len / 2) : P(len / 2, 0), w = vertical ? P(0.22, 0) : P(0, 0.22);
+    this.path(`M ${pt(add(sub(c, h), w))} L ${pt(add(add(c, h), w))} L ${pt(sub(add(c, h), w))} L ${pt(sub(sub(c, h), w))} Z`, { stroke: this.st, w: 0.12, fill: 'none' });
+    this.line(sub(c, h), add(c, h), { w: 0.08 });
+  }
+  eyelet(c, r = 0.55) { this.circle(c, r, { fill: this.metal, w: 0.12 }); this.circle(c, r * 0.5, { fill: this.inner, w: 0.08 }); }
+  rivet(c) { this.circle(c, 0.38, { fill: '#b98a3c', w: 0.1 }); }
   text(p, s, { size = 2, fill = this.ink, anchor = 'middle', weight = 600, rotate = 0, family = 'Inter, Arial, sans-serif' } = {}) {
     this.out.push(`<text x="${f2(p.x)}" y="${f2(p.y)}" font-size="${size}" font-family="${family}" font-weight="${weight}" fill="${fill}" text-anchor="${anchor}" dominant-baseline="middle"${rotate ? ` transform="rotate(${f2(rotate)} ${f2(p.x)} ${f2(p.y)})"` : ''}>${esc(s)}</text>`);
   }
   // Rib texture: short parallel lines between two edges a1-a2 and b1-b2.
-  rib(a1, a2, b1, b2, spacing = 0.9) {
+  rib(a1, a2, b1, b2, spacing = 0.8) {
     const len = Math.hypot(a2.x - a1.x, a2.y - a1.y);
     const n = Math.max(2, Math.round(len / spacing));
-    for (let i = 1; i < n; i++) { const t = i / n; this.line(lerp(a1, a2, t), lerp(b1, b2, t), { w: 0.08, opacity: 0.7 }); }
+    for (let i = 1; i < n; i++) { const t = i / n; this.line(lerp(a1, a2, t), lerp(b1, b2, t), { w: 0.07, opacity: 0.65 }); }
+  }
+  ribPts(inner, outer, every = 1) {
+    for (let i = 1; i < inner.length - 1; i += every) this.line(inner[i], outer[i], { w: 0.07, opacity: 0.65 });
   }
   dim(a, b, label, offset = 0) {
     const dx = b.x - a.x, dy = b.y - a.y, L = Math.hypot(dx, dy) || 1;
@@ -76,42 +145,81 @@ class Canvas {
   }
 }
 
+const isKnit = spec => /jersey|fleece|rib|knit|interlock|pique|terry|waffle/i.test(spec.fabric);
+const isDenim = spec => /denim/i.test(spec.fabric);
+
+// ---------------------------------------------------------------------------
+// TOPS AND DRESSES
 // ---------------------------------------------------------------------------
 function drawTop(c, spec, view, codes, dims) {
   const m = spec.measurements;
   const isDress = group(spec) === 'dress';
   const front = view === 'front';
+  const knit = isKnit(spec);
+  const bl = m.bodyLength;
   const hpsR = P(m.neckWidth / 2, 0);
   const slope = spec.fit === 'oversized' ? 3 : 4.2;
   const spR = P(m.shoulderWidth / 2, slope);
   const apR = P(m.chestWidth / 2, m.armholeDepth);
-  const waistY = isDress ? m.waistLength : m.armholeDepth + (m.bodyLength - m.armholeDepth) * 0.5;
+  const waistY = isDress ? m.waistLength : m.armholeDepth + (bl - m.armholeDepth) * 0.5;
   const wR = P(m.waistWidth / 2, waistY);
-  const hR = P(m.hemWidth / 2, m.bodyLength);
-  const neckDrop = front ? m.frontNeckDrop : (spec.hood ? 3 : 2.2);
   const hemBand = spec.hemFinish === 'rib' ? 6 : 0;
+  const curved = spec.hemShape === 'curved' && !hemBand && !isDress;
+  const split = spec.hemShape === 'split' && !hemBand && !isDress;
+  const hemY = bl + (split && !front ? 3 : 0);               // split hem: back drops 3 cm
+  const hemSideY = curved ? bl - 6 : hemY;
+  const hR = P(m.hemWidth / 2, hemSideY);
+  const neckDrop = front ? m.frontNeckDrop : (spec.hood ? 3 : 2.2);
+  const wovenTop = !knit;
 
-  // Sleeves (behind the body)
+  // ---- Sleeves (behind the body) ----
   const sleeves = [];
+  let d = null, n = null, theta = 0;
   if (spec.sleeve !== 'none') {
-    const theta = { short: 56, elbow: 44, 'three-quarter': 36, long: 24 }[spec.sleeve] * Math.PI / 180;
-    const d = P(Math.sin(theta), Math.cos(theta));
-    const n = P(-Math.cos(theta), Math.sin(theta));
+    theta = { short: 56, elbow: 44, 'three-quarter': 36, long: 24 }[spec.sleeve] * Math.PI / 180;
+    d = P(Math.sin(theta), Math.cos(theta));
+    n = P(-Math.cos(theta), Math.sin(theta));
     const e1 = add(spR, d, m.sleeveLength);
     const e2 = add(e1, n, m.sleeveOpening);
     for (const s of [1, -1]) {
       const T = p => P(p.x * s, p.y);
       const pts = [spR, e1, e2, apR].map(T);
       c.track(...pts);
-      c.path(`M ${pt(pts[0])} L ${pt(pts[1])} L ${pt(pts[2])} Q ${pt(T(lerp(apR, e2, 0.5)))} ${pt(pts[3])} Z`, { fill: c.fill });
+      c.panel(`M ${pt(pts[0])} L ${pt(pts[1])} L ${pt(pts[2])} Q ${pt(T(lerp(apR, e2, 0.5)))} ${pt(pts[3])} Z`);
       const cuff = spec.cuffs === 'rib' ? 7 : spec.cuffs === 'button-cuff' ? 6 : 0;
+      const c1 = T(add(e1, d, -cuff)), c2 = T(add(e2, d, -cuff));
       if (cuff) {
-        const c1 = T(add(e1, d, -cuff)), c2 = T(add(e2, d, -cuff));
         c.path(`M ${pt(c1)} L ${pt(T(e1))} L ${pt(T(e2))} L ${pt(c2)} Z`, { fill: c.trim });
-        if (spec.cuffs === 'rib') c.rib(c1, c2, T(e1), T(e2));
-        else { c.stitch(add(c1, d, 0.6), add(c2, d, 0.6)); if (front) c.circle(lerp(lerp(c1, T(e1), 0.5), lerp(c2, T(e2), 0.5), 0.75), 0.6); }
+        if (spec.cuffs === 'rib') { c.rib(c1, c2, T(e1), T(e2)); c.twin(add(c1, d, -0.5), add(c2, d, -0.5), 0.45 * s); }
+        else {
+          // barrel cuff: edge stitch all round, button + buttonhole, pleats into cuff
+          c.stitch(T(add(add(e1, d, -cuff + 0.4), n, 0.3)), T(add(add(e1, d, -0.4), n, 0.3)));
+          c.stitch(T(add(add(e1, d, -0.4), n, 0.3)), T(add(add(e2, d, -0.4), n, -0.3)));
+          c.stitch(T(add(add(e1, d, -cuff + 0.4), n, 0.3)), T(add(add(e2, d, -cuff + 0.4), n, -0.3)));
+          const mid = lerp(lerp(c1, T(e1), 0.5), lerp(c2, T(e2), 0.5), front ? 0.78 : 0.22);
+          if (front) c.button(mid, 0.55); else c.buttonhole(mid, 1.3, false);
+          for (const t of [0.35, 0.5]) { const a = lerp(c1, c2, t); c.line(a, add(a, P(-d.x * s, -d.y), 2.2), { w: 0.1, opacity: 0.7 }); } // cuff pleats
+          // sleeve placket on the back view
+          if (!front) {
+            const pb = lerp(c1, c2, 0.3), pTop = add(pb, P(-d.x * s, -d.y), 12);
+            c.path(`M ${pt(pb)} L ${pt(add(pTop, P(0, 0)))} l ${f2(-n.x * s * 1.6)},${f2(-n.y * 1.6)} L ${pt(add(pb, P(-n.x * s * 1.6, -n.y * 1.6)))}`, { stroke: c.ink, w: 0.16 });
+            c.stitchPts([add(pb, P(-n.x * s * 1.3, -n.y * 1.3)), add(pTop, P(-n.x * s * 1.3 - d.x * s * 0.3, -n.y * 1.3 - d.y * 0.3))]);
+            c.button(add(lerp(pb, pTop, 0.55), P(-n.x * s * 0.8, -n.y * 0.8)), 0.4, 2);
+          }
+        }
       } else if (spec.cuffs === 'hemmed') {
-        c.stitch(T(add(e1, d, -2)), T(add(e2, d, -2)));
+        c.twin(T(add(e1, d, -2)), T(add(e2, d, -2)), 0.45 * s);
+      }
+      // drape folds: underarm and elbow
+      {
+        const ua = T(add(apR, sub(e2, apR), 0.12));
+        c.fold(`M ${pt(ua)} q ${f2(-s * 1.5 * d.x)},${f2(2)} ${f2(s * 0.5)},${f2(4)}`);
+        if (spec.sleeve === 'long' || spec.sleeve === 'three-quarter') {
+          const el = lerp(T(apR), T(e2), 0.55);
+          c.fold(`M ${pt(el)} q ${f2(s * 2)},${f2(-0.8)} ${f2(s * 3.4)},${f2(0.4)}`);
+          c.fold(`M ${pt(add(el, P(0, 2.2)))} q ${f2(s * 1.6)},${f2(-0.6)} ${f2(s * 2.6)},${f2(0.4)}`);
+          if (spec.cuffs === 'rib') { const ce = lerp(c1, c2, 0.5); c.fold(`M ${pt(add(ce, P(-d.x * s * 4, -d.y * 4)))} q ${f2(s * 0.8)},1 ${f2(s * 0.2)},2.6`); }
+        }
       }
       sleeves.push({ e1: T(e1), e2: T(e2), s });
     }
@@ -119,104 +227,213 @@ function drawTop(c, spec, view, codes, dims) {
     if (dims && front) c.dim(sleeves[1].e1, sleeves[1].e2, `${codes.sleeveOpening} ${m.sleeveOpening}`, 2.2);
   }
 
-  // Hood behind (back view shows the full hood; front shows its outline around the neck)
+  // ---- Hood (behind the body) ----
   const hh = m.hoodHeight;
   if (spec.hood) {
     const hw = Math.max(m.neckWidth + 8, 25);
     const outer = [P(m.neckWidth / 2 + 3.5, 2.5), P(hw / 2, -hh * 0.55), P(hw * 0.32, -hh * 0.92), P(0, -hh)];
     const pts = [...outer, ...outer.slice(0, -1).reverse().map(mir)];
     c.track(...pts);
-    c.path(`M ${pt(pts[0])}${spline(pts)} Z`, { fill: front ? c.fill : c.fill });
+    c.panel(`M ${pt(pts[0])}${spline(pts)} Z`);
     if (!front) {
-      c.line(P(0, -hh), P(0, 1.5), { w: 0.14 });
-      c.stitch(P(-0.6, -hh + 1), P(-0.6, 1.5)); c.stitch(P(0.6, -hh + 1), P(0.6, 1.5));
+      // three-panel hood: centre panel 10 cm wide, twin-needle both seams
+      for (const s of [1, -1]) {
+        const a = P(s * 5, 1.5), ctl = P(s * 5.8, -hh * 0.6), b = P(s * 2.2, -hh + 0.4);
+        c.path(`M ${pt(a)} Q ${pt(ctl)} ${pt(b)}`, { stroke: OUTLINE, w: 0.2 });
+        c.stitchPts(offset(qpts(a, ctl, b), s * 0.6));
+      }
+      c.fold(`M ${pt(P(-hw * 0.32, -hh * 0.45))} q -1.2,4 -0.4,9`); c.fold(`M ${pt(P(hw * 0.32, -hh * 0.45))} q 1.2,4 0.4,9`);
     }
   }
 
-  // Body
-  const body = [hpsR, spR, apR, wR, hR];
-  c.track(...body, ...body.map(mir));
-  const neck = neckline(spec, neckDrop, front);
-  let d = `M ${pt(hpsR)} L ${pt(spR)}`;
-  d += spec.sleeve === 'none' ? ` Q ${pt(P(spR.x - 2.5, apR.y - 3))} ${pt(apR)}` : ` L ${pt(apR)}`;
-  d += isDress ? ` L ${pt(wR)}` : spline([apR, wR, hR]);
+  // ---- Body ----
+  const neckEdge = spec.hood ? neckPts(m.neckWidth / 2, neckDrop * 1.1) : spec.neckline === 'v-neck' && front ? [mir(hpsR), P(0, neckDrop), hpsR]
+    : spec.neckline === 'collar' ? neckPts(m.neckWidth / 2, front ? Math.min(neckDrop, 9) : 2)
+    : spec.neckline === 'mock' ? neckPts(m.neckWidth / 2, front ? 2.5 : 1.5) : neckPts(m.neckWidth / 2, neckDrop);
+  c.track(hpsR, spR, apR, wR, hR, mir(hR), P(0, hemY));
+  let b = `M ${pt(hpsR)} L ${pt(spR)}`;
+  b += spec.sleeve === 'none' ? ` Q ${pt(P(spR.x - 2.5, apR.y - 3))} ${pt(apR)}` : ` L ${pt(apR)}`;
   if (isDress) {
-    d += ` L ${pt(hR)} Q ${pt(P(0, m.bodyLength + (m.hemWidth - m.waistWidth) * 0.12))} ${pt(mir(hR))} L ${pt(mir(wR))}`;
+    const hemR = P(m.hemWidth / 2, bl);
+    const dip = (m.hemWidth - m.waistWidth) * 0.12;
+    b += ` L ${pt(wR)} L ${pt(hemR)} Q ${pt(P(0, bl + dip))} ${pt(mir(hemR))} L ${pt(mir(wR))} L ${pt(mir(apR))}`;
   } else {
-    d += ` L ${pt(mir(hR))}` + spline([mir(hR), mir(wR), mir(apR)]);
+    b += spline([apR, wR, hR]);
+    if (curved) b += ` C ${pt(P(hR.x, bl - 1.5))} ${pt(P(hR.x * 0.45, bl))} ${pt(P(0, bl))} C ${pt(P(-hR.x * 0.45, bl))} ${pt(P(-hR.x, bl - 1.5))} ${pt(mir(hR))}`;
+    else b += ` L ${pt(mir(hR))}`;
+    b += spline([mir(hR), mir(wR), mir(apR)]);
   }
-  if (isDress) d += ` L ${pt(mir(apR))}`;
-  d += spec.sleeve === 'none' ? ` Q ${pt(P(-spR.x + 2.5, apR.y - 3))} ${pt(mir(spR))}` : ` L ${pt(mir(spR))}`;
-  d += ` L ${pt(mir(hpsR))} ${neck.edge} Z`;
-  c.path(d, { fill: c.fill });
+  b += spec.sleeve === 'none' ? ` Q ${pt(P(-spR.x + 2.5, apR.y - 3))} ${pt(mir(spR))}` : ` L ${pt(mir(spR))}`;
+  b += ` L ${pt(mir(hpsR))} ${poly(neckEdge).replace(/^M [^L]*/, '')} Z`;
+  c.panel(b);
 
-  // Armhole seams + shoulder seams
+  // ---- Armhole / raglan / dropped-shoulder seams ----
   if (spec.sleeve !== 'none') for (const s of [1, -1]) {
     const T = p => P(p.x * s, p.y);
-    c.line(T(spR), T(apR), { stroke: OUTLINE, w: 0.2 });
-    if (/fleece|jersey|terry/i.test(spec.fabric) || spec.category === 'sweatshirt') c.stitch(T(add(spR, P(-0.7, 0))), T(add(apR, P(-0.7, 0))));
+    const e2 = sleeves[s > 0 ? 0 : 1].e2;
+    if (spec.sleeveStyle === 'raglan') {
+      const r0 = front ? P(m.neckWidth / 2 + 0.6, neckDrop * 0.35) : P(m.neckWidth / 2 + 0.4, 0.9);
+      const ctl = P(m.chestWidth * 0.33, m.armholeDepth * 0.42);
+      const pts = qpts(T(r0), T(ctl), T(apR));
+      c.path(poly(pts), { stroke: OUTLINE, w: 0.2 });
+      c.twinPts(offset(pts, s * 0.5), s * 0.45);
+    } else if (spec.sleeveStyle === 'drop-shoulder') {
+      const e2u = P(e2.x * s, e2.y);
+      const sd = add(spR, d, 6), ad = add(apR, norm(sub(e2u, apR)), 3.5);
+      const ctl = add(lerp(sd, ad, 0.5), n, -1.2);
+      const pts = qpts(T(sd), T(ctl), T(ad));
+      c.path(poly(pts), { stroke: OUTLINE, w: 0.2 });
+      c.stitchPts(offset(pts, s * -0.55));
+    } else {
+      const ctl = P(spR.x - 1, (spR.y + apR.y) / 2);
+      const pts = qpts(T(spR), T(ctl), T(apR));
+      c.path(poly(pts), { stroke: OUTLINE, w: 0.2 });
+      if (knit || wovenTop) c.stitchPts(offset(pts, s * 0.5));
+    }
   }
-  if (isDress) { c.line(mir(wR), wR, { stroke: OUTLINE, w: 0.2 }); c.stitch(add(mir(wR), P(0.5, -0.6)), add(wR, P(-0.5, -0.6))); }
-  if (!front && (spec.category === 'shirt' || spec.category === 'jacket')) {
-    c.path(`M ${pt(P(-spR.x + 0.6, 10))} Q 0,11.5 ${pt(P(spR.x - 0.6, 10))}`, { stroke: c.ink, w: 0.18 });
+  // shoulder seam visible on the back as a twin-needle back-neck tape
+  if (!front && !spec.hood && spec.neckline !== 'collar') {
+    const tape = neckPts(m.neckWidth / 2 + 0.2, neckDrop + 1.3, 24, 0.2).slice(1, -1);
+    c.stitchPts(tape);
+    for (const s of [1, -1]) c.seam(P(s * m.neckWidth / 2, 0), P(s * spR.x, slope), { w: 0.12, opacity: 0.6 });
   }
 
-  // Neckline finish
-  neck.draw(c);
+  if (isDress) {
+    c.seam(mir(wR), wR);
+    c.twin(add(mir(wR), P(0.5, -0.6)), add(wR, P(-0.5, -0.6)), -0.45);
+    drawDarts(c, spec, front, waistY, apR);
+    const flare = m.hemWidth / Math.max(1, m.waistWidth);
+    if (flare > 2.3) { // gathered skirt
+      const n2 = Math.round(m.waistWidth / 1.6);
+      for (let i = 1; i < n2; i++) { const x = -wR.x + (2 * wR.x * i) / n2; c.fold(`M ${f2(x)},${f2(waistY + 0.3)} q ${f2(x * 0.04)},3 ${f2(x * 0.12)},${f2(5 + (i % 3))}`, 0.5); }
+    }
+    for (const s of [1, -1]) {
+      const sx = s * (wR.x + (m.hemWidth / 2 - wR.x) * 0.55), sy = waistY + (bl - waistY) * 0.55;
+      c.fold(`M ${f2(s * wR.x * 0.6)},${f2(waistY + 8)} Q ${f2(s * wR.x * 0.7)},${f2(sy)} ${f2(sx * 0.82)},${f2(bl - 2)}`, 0.5);
+    }
+    if (spec.pocket === 'side-seam' && front) for (const s of [1, -1]) { const p0 = P(s * (wR.x + 0.6), waistY + 4); c.line(p0, add(p0, P(s * 0.5, 14)), { w: 0.14 }); c.bartack(p0, 0); c.bartack(add(p0, P(s * 0.5, 14)), 0); }
+    if (!front) {
+      // invisible centre-back zip with hook & eye
+      c.seam(P(0, neckDrop), P(0, waistY + 18), { w: 0.22 });
+      c.path(`M -0.4,${f2(waistY + 18)} h 0.8`, { stroke: c.st, w: 0.35 });
+      c.circle(P(-0.5, neckDrop + 0.6), 0.25, { fill: c.metal, w: 0.08 }); c.circle(P(0.5, neckDrop + 0.6), 0.25, { fill: c.metal, w: 0.08 });
+    }
+  } else {
+    // body drape folds
+    c.fold(`M ${pt(add(apR, P(-1.2, 1.5)))} q -1.6,4 -1,9`); c.fold(`M ${pt(add(mir(apR), P(1.2, 1.5)))} q 1.6,4 1,9`);
+    if (spec.fit === 'oversized') { c.fold(`M ${pt(P(spR.x * 0.55, slope + 2))} q 1,${f2(bl * 0.25)} 0.4,${f2(bl * 0.5)}`, 0.3); c.fold(`M ${pt(P(-spR.x * 0.55, slope + 2))} q -1,${f2(bl * 0.25)} -0.4,${f2(bl * 0.5)}`, 0.3); }
+    if (front && spec.closure === 'buttons') c.fold(`M ${pt(P(m.chestWidth * 0.2, waistY + 3))} q 2.5,1 5,0.4`, 0.3);
+    if (!front && (spec.category === 'shirt' || spec.category === 'jacket')) {
+      // back yoke + centre box pleat + locker loop
+      const yokeY = 11;
+      c.seam(P(-spR.x + 0.6, yokeY - 1.2), P(spR.x - 0.6, yokeY - 1.2), { w: 0.2 });
+      c.twin(P(-spR.x + 0.8, yokeY - 0.6), P(spR.x - 0.8, yokeY - 0.6), -0.45);
+      if (spec.category === 'shirt') {
+        c.line(P(-1.6, yokeY - 1.2), P(-1.6, yokeY + 6), { w: 0.14 }); c.line(P(1.6, yokeY - 1.2), P(1.6, yokeY + 6), { w: 0.14 });
+        c.fold(`M -1.6,${yokeY + 6} q -0.4,6 -1,14`); c.fold(`M 1.6,${yokeY + 6} q 0.4,6 1,14`);
+        c.path(`M -0.7,${yokeY - 1.2} q 0.7,2.2 1.4,0`, { stroke: c.ink, w: 0.16 });
+      } else {
+        c.path(`M -1.5,2.6 h 3 v 0.9 h -3 Z`, { stroke: c.ink, w: 0.14, fill: c.inner }); // hanger loop
+      }
+    }
+    if (spec.fit === 'slim' && !front && wovenTop) for (const s of [1, -1]) dart(c, P(s * m.waistWidth * 0.22, waistY - 14), P(s * m.waistWidth * 0.22, waistY + 10), 1.2);
+  }
 
-  // Hood front: face opening + drawcords
+  // ---- Inside of the garment visible through the neck opening ----
+  if (front) {
+    const backNeck = neckPts(m.neckWidth / 2, spec.hood ? 3 : 2.2);
+    c.path(poly(backNeck) + ' ' + poly([...neckEdge].reverse()).replace(/^M/, 'L') + ' Z', { fill: c.inner, w: 0.2 });
+    if (!spec.hood && spec.neckline !== 'collar') c.path(`M -1.6,${f2(2.6)} h 3.2 v 1.3 h -3.2 Z`, { fill: '#fff', stroke: c.ink, w: 0.08, opacity: 0.9 });
+  }
+
+  // ---- Neckline finish ----
+  drawNeck(c, spec, neckDrop, front);
+
+  // ---- Hood front: face opening, facing, eyelets, drawcords ----
   if (spec.hood && front) {
     const nw = m.neckWidth / 2;
     const op = [P(nw - 1.2, 1), P(nw + 0.5, -hh * 0.45), P(nw * 0.55, -hh * 0.85), P(0, -hh + 3.5)];
     const pts = [mir(op[0]), mir(op[1]), mir(op[2]), op[3], op[2], op[1], op[0]];
     c.path(`M ${pt(pts[0])}${spline(pts)} Q 1.5,${f2(neckDrop * 0.75)} 0,${f2(neckDrop)} Q -1.5,${f2(neckDrop * 0.75)} ${pt(pts[0])} Z`, { fill: c.inner });
-    // hood front edges cross at centre front
+    // 2.5 cm self facing around the face opening with twin-needle
+    const fac = [P(nw + 1.4, 0.5), P(nw + 2.6, -hh * 0.47), P(nw * 0.62 + 1, -hh * 0.9), P(0, -hh + 1.5)];
+    const fpts = [mir(fac[0]), mir(fac[1]), mir(fac[2]), fac[3], fac[2], fac[1], fac[0]];
+    c.path(`M ${pt(fpts[0])}${spline(fpts)}`, { stroke: c.st, w: c.stW, dash: '0.6 0.45' });
+    c.path(`M ${pt(add(fpts[0], P(0.6, 0)))}${spline(fpts.map(p => add(p, P(p.x > 0 ? -0.55 : 0.55, 0.55))))}`, { stroke: c.st, w: c.stW, dash: '0.6 0.45' });
     c.path(`M ${pt(op[0])} Q ${pt(P(nw * 0.5, neckDrop * 0.5))} ${pt(P(-1.5, neckDrop + 0.8))}`, { stroke: OUTLINE, w: 0.22 });
     c.path(`M ${pt(mir(op[0]))} Q ${pt(P(-nw * 0.5, neckDrop * 0.5))} ${pt(P(0, neckDrop))}`, { stroke: OUTLINE, w: 0.22 });
+    c.bartack(P(0, neckDrop + 0.2), 0, 1.2);
     for (const s of [1, -1]) {
-      const top = P(3 * s, neckDrop - 1.5), bot = P(3.6 * s, neckDrop + 20);
-      c.path(`M ${pt(top)} Q ${pt(P(2.4 * s, neckDrop + 10))} ${pt(bot)}`, { stroke: c.trim === c.fill ? c.ink : c.trim, w: 0.6 });
-      c.path(`M ${pt(bot)} L ${pt(add(bot, P(0, 2.4)))}`, { stroke: '#6b6b6b', w: 0.75 });
-      c.circle(top, 0.55, { fill: '#9a9a9a' });
+      const top = P(3.1 * s, neckDrop - 1.6), bot = P(3.7 * s, neckDrop + 20);
+      c.eyelet(top, 0.6);
+      const cordCol = c.trim === c.fill ? (c.dark ? '#e8e8e8' : '#f0f0f0') : c.trim;
+      c.path(`M ${pt(top)} Q ${pt(P(2.4 * s, neckDrop + 10))} ${pt(bot)}`, { stroke: OUTLINE, w: 0.75 });
+      c.path(`M ${pt(top)} Q ${pt(P(2.4 * s, neckDrop + 10))} ${pt(bot)}`, { stroke: cordCol, w: 0.52 });
+      c.path(`M ${pt(bot)} L ${pt(add(bot, P(0, 2.4)))}`, { stroke: '#555', w: 0.8 });
+      c.path(`M ${pt(bot)} L ${pt(add(bot, P(0, 2.4)))}`, { stroke: c.metal, w: 0.55 });
     }
   }
 
-  // Hem finish
+  // ---- Hem finish ----
   if (hemBand) {
-    const a = P(-hR.x, m.bodyLength - hemBand), b = P(hR.x, m.bodyLength - hemBand);
-    c.path(`M ${pt(add(a, P(0.25, 0)))} L ${pt(add(b, P(-0.25, 0)))} L ${pt(hR)} L ${pt(mir(hR))} Z`, { fill: c.trim, w: 0.22 });
-    c.rib(a, b, mir(hR), hR);
-  } else if (spec.hemFinish === 'hemmed' && !isDress) {
-    c.stitch(P(-hR.x + 0.3, m.bodyLength - 2.2), P(hR.x - 0.3, m.bodyLength - 2.2));
-  } else if (spec.hemFinish === 'hemmed' && isDress) {
+    const a = P(-hR.x, bl - hemBand), bb = P(hR.x, bl - hemBand);
+    c.path(`M ${pt(add(a, P(0.25, 0)))} L ${pt(add(bb, P(-0.25, 0)))} L ${pt(hR)} L ${pt(mir(hR))} Z`, { fill: c.trim, w: 0.22 });
+    c.rib(a, bb, mir(hR), hR);
+    c.twin(add(a, P(0.4, -0.5)), add(bb, P(-0.4, -0.5)), -0.45);
+  } else if (isDress) {
     const dip = (m.hemWidth - m.waistWidth) * 0.12;
-    c.path(`M ${pt(add(mir(hR), P(0.4, -2.2)))} Q ${pt(P(0, m.bodyLength - 2.2 + dip))} ${pt(add(hR, P(-0.4, -2.2)))}`, { stroke: c.ink, w: 0.14, dash: '0.7 0.5' });
+    const pts = qpts(P(-m.hemWidth / 2 + 0.4, bl - 2.2), P(0, bl - 2.2 + dip), P(m.hemWidth / 2 - 0.4, bl - 2.2), 24);
+    c.stitchPts(pts);
+  } else if (curved) {
+    const hp = [P(-hR.x + 0.3, hemSideY - 1)];
+    for (let i = 0; i <= 20; i++) { const t = i / 20, x = -hR.x + 2 * hR.x * t; hp.push(P(x * 0.985, bl - 1 - 6 * Math.abs(x / hR.x) ** 2.6)); }
+    c.stitchPts(hp.slice(1));
+    for (const s of [1, -1]) c.bartack(P(s * (hR.x - 0.3), hemSideY - 0.4), Math.PI / 2, 0.8);
   } else if (spec.hemFinish === 'drawcord') {
-    c.stitch(P(-hR.x + 0.3, m.bodyLength - 3), P(hR.x - 0.3, m.bodyLength - 3));
-    c.path(`M ${pt(P(hR.x - 1, m.bodyLength - 1.5))} q 2,2 1,6`, { stroke: c.ink, w: 0.45 });
+    c.twin(P(-hR.x + 0.3, hemY - 3), P(hR.x - 0.3, hemY - 3), 0.5);
+    for (const s of [1, -1]) { c.eyelet(P(s * (hR.x - 2.5), hemY - 1.6), 0.45); c.path(`M ${f2(s * (hR.x - 2.5))},${f2(hemY - 1.6)} q ${f2(s * 1.5)},2 ${f2(s * 0.8)},6`, { stroke: c.ink, w: 0.45 }); }
+  } else if (spec.hemFinish !== 'raw') {
+    if (knit) c.twin(P(-hR.x + 0.3, hemY - 2.2), P(hR.x - 0.3, hemY - 2.2), 0.55);
+    else c.stitch(P(-hR.x + 0.3, hemY - 1.2), P(hR.x - 0.3, hemY - 1.2));
+  } else {
+    for (let x = -hR.x + 0.6; x < hR.x - 0.5; x += 1.1) c.line(P(x, hemY), P(x + 0.2, hemY - 0.5), { w: 0.06, opacity: 0.6 });
+  }
+  if (split) for (const s of [1, -1]) {
+    const x = s * hR.x, top = (front ? bl : hemY) - 8;
+    c.seam(P(x, top), P(x, front ? bl : hemY), { stroke: c.fill === '#ffffff' ? '#fff' : c.fill, w: 0.5 });
+    c.seam(P(x - s * 0.15, top), P(x - s * 0.15, front ? bl : hemY), { w: 0.2 });
+    c.stitch(P(x - s * 0.8, top + 0.3), P(x - s * 0.8, (front ? bl : hemY) - 0.3));
+    c.bartack(P(x - s * 0.5, top), 0, 1);
   }
 
-  // Front details
-  const zipColor = c.dark ? '#d9d9d9' : '#2b2b2b';
+  // ---- Closures ----
+  const zipColor = c.dark ? '#cfcfcf' : '#2b2b2b';
+  const zip = (y0, y1) => {
+    c.line(P(0, y0), P(0, y1), { stroke: zipColor, w: 0.75 });
+    for (let y = y0 + 0.4; y < y1; y += 0.5) c.line(P(-0.32, y), P(0.32, y), { stroke: c.dark ? '#888' : '#777', w: 0.08 });
+    c.twin(P(-1.1, y0 + 0.4), P(-1.1, y1 - 0.2), -0.45); c.twin(P(1.1, y0 + 0.4), P(1.1, y1 - 0.2), 0.45);
+    c.path(`M -0.65,${f2(y0 + 0.8)} h 1.3 v 1.5 l -0.25,2 h -0.8 l -0.25,-2 Z`, { fill: c.metal, w: 0.12 });
+    c.path(`M -0.3,${f2(y0 + 4.3)} h 0.6 v 2.2 h -0.6 Z`, { fill: c.metal, w: 0.1 });
+    c.path(`M -0.6,${f2(y1 - 0.6)} h 1.2`, { stroke: c.metal, w: 0.35 });
+  };
   if (front && spec.closure === 'full-zip') {
-    c.line(P(0, neckDrop), P(0, m.bodyLength), { stroke: zipColor, w: 0.7 });
-    c.stitch(P(-1, neckDrop + 0.5), P(-1, m.bodyLength - 0.3)); c.stitch(P(1, neckDrop + 0.5), P(1, m.bodyLength - 0.3));
-    c.path(`M -0.6,${f2(neckDrop + 0.8)} h 1.2 v 3 h -1.2 Z`, { fill: '#9a9a9a', w: 0.12 });
+    zip(neckDrop - (spec.neckline === 'mock' ? 5 : spec.neckline === 'collar' ? 0 : 0), bl - (hemBand ? 0 : 0.3));
+    if (spec.neckline !== 'collar' && !spec.hood) c.path(`M -1.4,${f2(neckDrop - 0.6)} h 2.8 v 1.8 h -2.8 Z`, { fill: c.trim, w: 0.14 }); // zip garage
   }
   if (front && spec.closure === 'half-zip') {
-    c.line(P(0, neckDrop - (spec.neckline === 'mock' ? 5 : 0)), P(0, neckDrop + 20), { stroke: zipColor, w: 0.7 });
-    c.path(`M -1,${f2(neckDrop + 20.5)} h 2`, { stroke: c.ink, w: 0.25 });
-    c.path(`M -0.6,${f2(neckDrop + 0.5)} h 1.2 v 3 h -1.2 Z`, { fill: '#9a9a9a', w: 0.12 });
+    zip(neckDrop - (spec.neckline === 'mock' ? 5 : 0), neckDrop + 20);
+    c.path(`M -1.6,${f2(neckDrop + 20)} L 0,${f2(neckDrop + 21.5)} L 1.6,${f2(neckDrop + 20)}`, { stroke: c.st, w: c.stW, dash: '0.6 0.45' });
   }
   if (front && spec.closure === 'buttons') {
-    const pl = 1.6;
-    c.line(P(-pl, neckDrop), P(-pl, m.bodyLength), { w: 0.16 });
-    c.line(P(pl, neckDrop), P(pl, m.bodyLength), { w: 0.16 });
-    for (let y = neckDrop + 2; y < m.bodyLength - 3; y += 9) c.circle(P(0, y), 0.65);
+    const pl = 1.75, top = neckDrop, bot = curved ? bl - 0.1 : (isDress ? waistY : bl);
+    c.seam(P(-pl, top), P(-pl, bot), { w: 0.18 }); c.seam(P(pl, top), P(pl, bot), { w: 0.18 });
+    c.stitch(P(-pl + 0.3, top + 0.2), P(-pl + 0.3, bot - 0.3)); c.stitch(P(pl - 0.3, top + 0.2), P(pl - 0.3, bot - 0.3));
+    const step = isDress ? 6 : 8.5;
+    for (let y = top + 2; y < bot - 3; y += step) { c.buttonhole(P(0, y), 1.5); c.button(P(0, y), 0.62); }
   }
-  if (front) drawTopPockets(c, spec, m, hemBand);
+  if (front) drawTopPockets(c, spec, m, hemBand, bl);
 
-  // Graphic
+  // ---- Graphic ----
   if (spec.graphicPlacement !== 'none' && spec.graphicText) {
     const onBack = spec.graphicPlacement === 'back-center';
     if (onBack !== front) {
@@ -225,120 +442,159 @@ function drawTop(c, spec, view, codes, dims) {
       const y = onBack ? m.armholeDepth + 2 : m.armholeDepth - 3 + (spec.closure === 'buttons' ? 2 : 0);
       const maxW = left ? 9 : m.chestWidth * 0.62;
       const size = Math.min(left ? 2.2 : 5, maxW / (spec.graphicText.length * 0.62));
-      c.text(P(x + (spec.closure === 'full-zip' && !left ? 0 : 0), y), spec.graphicText, { size, fill: c.dark ? '#f5f5f5' : '#151515', weight: 800 });
+      c.text(P(x, y), spec.graphicText, { size, fill: c.dark ? '#f5f5f5' : '#151515', weight: 800 });
     }
   }
 
-  // Back neck label hint
-  if (!front && !spec.hood) c.path(`M -2,${f2(neckDrop + 0.6)} h 4 v 1.6 h -4 Z`, { fill: '#ffffff', stroke: c.ink, w: 0.1, opacity: 0.85 });
+  // ---- Labels ----
+  if (!front && !spec.hood && spec.neckline !== 'collar') {
+    c.path(`M -2,${f2(neckDrop + 0.7)} h 4 v 1.7 h -4 Z`, { fill: '#ffffff', stroke: c.ink, w: 0.1, opacity: 0.9 });
+    c.text(P(0, neckDrop + 1.55), 'LABEL', { size: 0.65, fill: '#555', weight: 700 });
+  }
+  if (!front && spec.hood) c.path(`M -1.2,2.2 h 2.4 v 1.1 h -2.4 Z`, { fill: '#ffffff', stroke: c.ink, w: 0.1 });
 
-  // Dimensions (front view)
+  // ---- Dimensions (front view) ----
   if (dims && front) {
+    const hemR = P(m.hemWidth / 2, isDress ? bl : hemSideY);
     c.dim(P(-apR.x, apR.y + 2.5), P(apR.x, apR.y + 2.5), `${codes.chestWidth} ${m.chestWidth}`);
-    c.dim(mir(hpsR), P(-hpsR.x, m.bodyLength), `${codes.bodyLength} ${m.bodyLength}`, 0);
-    c.dim(mir(spR), spR, `${codes.shoulderWidth} ${m.shoulderWidth}`, -(spec.hood ? hh + 3 : 5));
-    c.dim(mir(hR), hR, `${codes.hemWidth} ${m.hemWidth}`, -3);
+    c.dim(mir(hpsR), P(-hpsR.x, bl), `${codes.bodyLength} ${bl}`, 0);
+    c.dim(mir(spR), spR, `${codes.shoulderWidth} ${m.shoulderWidth}`, -(spec.hood ? hh + 3 : spec.neckline === 'mock' ? 9 : 5));
+    c.dim(mir(hemR), hemR, `${codes.hemWidth} ${m.hemWidth}`, -3 - (curved ? 6 : 0));
     if (isDress) c.dim(P(hpsR.x + 1, 0), P(hpsR.x + 1, waistY), `${codes.waistLength} ${m.waistLength}`);
     if (isDress) c.dim(mir(wR), wR, `${codes.waistWidth} ${m.waistWidth}`, 2.5);
+    if (codes.frontNeckDrop && !spec.hood) c.dim(P(0, 0), P(0, neckDrop), `${codes.frontNeckDrop} ${m.frontNeckDrop}`, -(m.neckWidth / 2 + 4));
   }
 }
 
-function neckline(spec, drop, front) {
+function dart(c, top, bottom, width) {
+  const mid = lerp(top, bottom, 0.45);
+  c.path(`M ${pt(top)} L ${pt(add(mid, P(-width / 2, 0)))} L ${pt(bottom)} L ${pt(add(mid, P(width / 2, 0)))} Z`, { stroke: c.ink, w: 0.14, fill: 'none' });
+  c.line(top, bottom, { w: 0.07, opacity: 0.5 });
+}
+
+function drawDarts(c, spec, front, waistY, apR) {
+  const m = spec.measurements;
+  const suppression = Math.max(0, m.chestWidth - m.waistWidth);
+  if (suppression < 2) return;
+  const w = Math.min(2.4, suppression / 3);
+  for (const s of [1, -1]) {
+    const x = s * m.chestWidth * 0.2;
+    if (front) {
+      dart(c, P(x, apR.y + 4), P(x * 0.95, waistY + 9), w);                 // waist dart
+      const side = P(s * (apR.x - 0.3), apR.y + 4);                         // bust dart
+      c.path(`M ${pt(side)} L ${pt(P(x * 1.15, apR.y + 4.8))} L ${pt(add(side, P(0, 1.8)))}`, { stroke: c.ink, w: 0.14 });
+    } else {
+      dart(c, P(x, apR.y + 1), P(x * 0.95, waistY + 11), w);
+    }
+  }
+}
+
+function drawNeck(c, spec, drop, front) {
   const m = spec.measurements;
   const hw = m.neckWidth / 2;
-  const L = P(-hw, 0), R = P(hw, 0);
-  if (spec.hood) {
-    return { edge: `Q ${pt(P(0, drop * 1.2))} ${pt(R)}`, draw() {} };
-  }
+  if (spec.hood) return;
   if (spec.neckline === 'v-neck' && front) {
-    return {
-      edge: `L ${pt(P(0, drop))} L ${pt(R)}`,
-      draw(c) {
-        const b = 2;
-        c.path(`M ${pt(L)} L ${pt(P(0, drop))} L ${pt(R)} L ${pt(P(hw - b * 0.6, 0))} L ${pt(P(0, drop - b * 1.4))} L ${pt(P(-hw + b * 0.6, 0))} Z`, { fill: c.trim, w: 0.22 });
-        c.line(P(0, drop - b * 1.4), P(0, drop), { w: 0.12 });
-      },
-    };
+    const b = 2;
+    c.path(`M ${pt(P(-hw, 0))} L ${pt(P(0, drop))} L ${pt(P(hw, 0))} L ${pt(P(hw - b * 0.6, 0))} L ${pt(P(0, drop - b * 1.4))} L ${pt(P(-hw + b * 0.6, 0))} Z`, { fill: c.trim, w: 0.22 });
+    c.line(P(0, drop - b * 1.4), P(0, drop), { w: 0.14 });
+    for (let t = 0.08; t < 0.95; t += 0.08) for (const s of [1, -1]) c.line(lerp(P(s * hw, 0), P(0, drop), t), lerp(P(s * (hw - b * 0.6), 0), P(0, drop - b * 1.4), t), { w: 0.06, opacity: 0.6 });
+    for (const s of [1, -1]) c.stitch(P(s * (hw + 0.5), 0.2), P(0, drop + 0.7));
+    return;
   }
-  const curve = (dd, w = hw) => `M ${pt(P(-w, 0))} C ${pt(P(-w, dd * 0.75))} ${pt(P(-w * 0.45, dd))} ${pt(P(0, dd))} C ${pt(P(w * 0.45, dd))} ${pt(P(w, dd * 0.75))} ${pt(P(w, 0))}`;
-  const edgeOf = dd => `C ${pt(P(-hw, dd * 0.75))} ${pt(P(-hw * 0.45, dd))} ${pt(P(0, dd))} C ${pt(P(hw * 0.45, dd))} ${pt(P(hw, dd * 0.75))} ${pt(R)}`;
   if (spec.neckline === 'collar') {
     const dd = front ? Math.min(drop, 9) : 2;
-    return {
-      edge: edgeOf(dd),
-      draw(c) {
-        if (front) {
-          // collar stand behind + two collar leaves
-          c.path(`M ${pt(P(-hw - 0.5, 0.5))} Q 0,-3 ${pt(P(hw + 0.5, 0.5))} L ${pt(P(hw, 0))} Q 0,-1.6 ${pt(P(-hw, 0))} Z`, { fill: c.trim, w: 0.2 });
-          for (const s of [1, -1]) {
-            const T = p => P(p.x * s, p.y);
-            const pts = [P(hw + 0.8, -0.8), P(hw + 2.5, 4.5), P(4, dd + 2.5), P(0.3, dd), P(hw * 0.6, 1)];
-            c.path(`M ${pts.map(p => pt(T(p))).join(' L ')} Z`, { fill: c.trim, w: 0.24 });
-            c.stitch(T(P(hw + 1.6, 0.4)), T(P(hw + 2.6, 4.2)));
-          }
-        } else {
-          c.path(`M ${pt(P(-hw - 2.5, 4))} Q 0,6 ${pt(P(hw + 2.5, 4))} L ${pt(P(hw + 0.8, -1))} Q 0,-2 ${pt(P(-hw - 0.8, -1))} Z`, { fill: c.trim, w: 0.24 });
-        }
-      },
-    };
+    if (front) {
+      // collar stand (with button + buttonhole) and two collar leaves with edge stitch
+      c.path(`M ${pt(P(-hw - 0.5, 0.5))} Q 0,-3 ${pt(P(hw + 0.5, 0.5))} L ${pt(P(hw, 0))} Q 0,-1.6 ${pt(P(-hw, 0))} Z`, { fill: c.trim, w: 0.2 });
+      for (const s of [1, -1]) {
+        const T = p => P(p.x * s, p.y);
+        const pts = [P(hw + 0.8, -0.8), P(hw + 2.5, 4.5), P(4, dd + 2.5), P(0.3, dd), P(hw * 0.6, 1)];
+        c.panel(`M ${pts.map(p => pt(T(p))).join(' L ')} Z`, c.trim, 0.24);
+        c.stitchPts([T(P(hw + 1.5, 0)), T(P(hw + 2.9, 4.4)), T(P(4.2, dd + 1.8)), T(P(1.2, dd + 0.1))]);
+      }
+      c.button(P(0, dd - 0.6), 0.45);
+    } else {
+      c.panel(`M ${pt(P(-hw - 2.5, 4))} Q 0,6 ${pt(P(hw + 2.5, 4))} L ${pt(P(hw + 0.8, -1))} Q 0,-2 ${pt(P(-hw - 0.8, -1))} Z`, c.trim, 0.24);
+      c.stitchPts(qpts(P(-hw - 2, 3.3), P(0, 5.2), P(hw + 2, 3.3)));
+      c.path(`M -1.8,${f2(0.9)} h 3.6 v 1.5 h -3.6 Z`, { fill: '#fff', stroke: c.ink, w: 0.1 });
+    }
+    return;
   }
   if (spec.neckline === 'mock') {
-    return {
-      edge: edgeOf(front ? 2.5 : 1.5),
-      draw(c) {
-        const top = -5;
-        const dd = front ? 2.5 : 1.5;
-        c.path(`M ${pt(P(-hw, 0.2))} L ${pt(P(-hw + 0.6, top))} Q 0,${top + (front ? 1 : 0.5)} ${pt(P(hw - 0.6, top))} L ${pt(P(hw, 0.2))} Q 0,${dd} ${pt(P(-hw, 0.2))} Z`, { fill: c.trim, w: 0.22 });
-        c.rib(P(-hw + 0.6, top), P(hw - 0.6, top), P(-hw, 0.5), P(hw, 0.5), 0.8);
-        c.track(P(0, top));
-      },
-    };
+    const top = -5, dd = front ? 2.5 : 1.5;
+    c.path(`M ${pt(P(-hw, 0.2))} L ${pt(P(-hw + 0.6, top))} Q 0,${top + (front ? 1 : 0.5)} ${pt(P(hw - 0.6, top))} L ${pt(P(hw, 0.2))} Q 0,${dd} ${pt(P(-hw, 0.2))} Z`, { fill: c.trim, w: 0.22 });
+    c.rib(P(-hw + 0.6, top), P(hw - 0.6, top), P(-hw, 0.5), P(hw, 0.5), 0.75);
+    c.stitchPts(qpts(P(-hw - 0.4, 0.9), P(0, dd + 1.6), P(hw + 0.4, 0.9)));
+    c.track(P(0, top));
+    return;
   }
-  // crew / scoop / none
-  const band = spec.neckline === 'crew' ? 2 : 0;
-  return {
-    edge: edgeOf(drop),
-    draw(c) {
-      if (band) {
-        c.path(curve(drop) + ` L ${pt(P(hw + band, -0.3))}` + ` C ${pt(P(hw + band, (drop + band) * 0.75))} ${pt(P((hw + band) * 0.45, drop + band))} ${pt(P(0, drop + band))} C ${pt(P(-(hw + band) * 0.45, drop + band))} ${pt(P(-(hw + band), (drop + band) * 0.75))} ${pt(P(-(hw + band), -0.3))} Z`, { fill: c.trim, w: 0.22 });
-      } else if (spec.neckline === 'scoop' || spec.neckline === 'none') {
-        const s = 1;
-        c.path(`M ${pt(P(-(hw + s), -0.2))} C ${pt(P(-(hw + s), (drop + s) * 0.75))} ${pt(P(-(hw + s) * 0.45, drop + s))} ${pt(P(0, drop + s))} C ${pt(P((hw + s) * 0.45, drop + s))} ${pt(P(hw + s, (drop + s) * 0.75))} ${pt(P(hw + s, -0.2))}`, { stroke: c.ink, w: 0.14, dash: '0.7 0.5' });
-      }
-    },
-  };
+  if (spec.neckline === 'crew') {
+    const band = 2;
+    const inner = neckPts(hw, drop), outer = neckPts(hw + band, drop + band - 0.5, 24, 0.5);
+    c.path(poly(inner) + ' ' + poly([...outer].reverse()).replace(/^M/, 'L') + ' Z', { fill: c.trim, w: 0.22 });
+    c.ribPts(inner, outer);
+    c.twinPts(neckPts(hw + band + 0.5, drop + band + 0.5, 24, -0.2).slice(1, -1), 0.5);
+    if (spec.category === 'sweatshirt' && front) { // classic V-insert
+      c.path(`M -1.8,${f2(drop + band)} L 0,${f2(drop + band + 3.5)} L 1.8,${f2(drop + band)}`, { stroke: OUTLINE, w: 0.18, fill: c.trim });
+      c.rib(P(-1.6, drop + band + 0.1), P(1.6, drop + band + 0.1), P(-0.1, drop + band + 3.3), P(0.1, drop + band + 3.3), 0.5);
+    }
+    return;
+  }
+  // scoop / none: self binding with single needle
+  c.stitchPts(neckPts(hw + 1, drop + 1, 24, -0.2).slice(1, -1));
 }
 
-function drawTopPockets(c, spec, m, hemBand) {
-  const bl = m.bodyLength;
+function drawTopPockets(c, spec, m, hemBand, bl) {
   if (spec.pocket === 'kangaroo') {
     const bottom = bl - hemBand - 1.5, top = bottom - 21;
     const wt = Math.min(26, m.hemWidth * 0.5), wb = Math.min(36, m.hemWidth * 0.7);
     const split = spec.closure === 'full-zip';
     for (const s of split ? [1, -1] : [0]) {
-      const x0 = split ? (s > 0 ? 1.2 : -wb / 2) : -wb / 2, x1 = split ? (s > 0 ? wb / 2 : -1.2) : wb / 2;
-      const tx0 = split ? (s > 0 ? 1.2 : -wt / 2) : -wt / 2, tx1 = split ? (s > 0 ? wt / 2 : -1.2) : wt / 2;
-      c.path(`M ${tx0},${top} L ${tx1},${top} ${!split || s > 0 ? `Q ${f2(tx1 + 1)},${f2(top + 12)} ${f2(x1)},${f2(bottom - 7)}` : ''} L ${x1},${bottom} L ${x0},${bottom} L ${x0},${f2(bottom - 7)} ${!split || s < 0 ? `Q ${f2(tx0 - 1)},${f2(top + 12)} ${tx0},${top}` : `L ${tx0},${top}`} Z`, { fill: 'none', stroke: c.ink, w: 0.22 });
+      const x0 = split ? (s > 0 ? 1.4 : -wb / 2) : -wb / 2, x1 = split ? (s > 0 ? wb / 2 : -1.4) : wb / 2;
+      const tx0 = split ? (s > 0 ? 1.4 : -wt / 2) : -wt / 2, tx1 = split ? (s > 0 ? wt / 2 : -1.4) : wt / 2;
+      const right = !split || s > 0, left = !split || s < 0;
+      c.panel(`M ${tx0},${top} L ${tx1},${top} ${right ? `Q ${f2(tx1 + 1)},${f2(top + 12)} ${f2(x1)},${f2(bottom - 7)}` : `L ${tx1},${bottom}`} L ${x1},${bottom} L ${x0},${bottom} ${left ? `L ${x0},${f2(bottom - 7)} Q ${f2(tx0 - 1)},${f2(top + 12)} ${tx0},${top}` : `L ${tx0},${top}`} Z`, c.fill, 0.22);
+      // bound pocket openings (1 cm) + bartacks
+      for (const [ok, sx, tx, bx] of [[right, 1, tx1, x1], [left, -1, tx0, x0]]) {
+        if (!ok) continue;
+        const pts = qpts(P(tx, top), P(tx + sx * 1, top + 12), P(bx, bottom - 7));
+        c.stitchPts(offset(pts, sx * 1));
+        c.bartack(P(tx - sx * 0.2, top + 0.4), 0, 1); c.bartack(P(bx - sx * 0.4, bottom - 7), 0, 1);
+      }
+      c.stitch(P(tx0 + 0.5, top + 0.6), P(tx1 - 0.5, top + 0.6));
+      c.stitch(P(tx0 + 0.5, top + 1.1), P(tx1 - 0.5, top + 1.1));
     }
-    c.stitch(P(-wt / 2 + 0.6, top + 0.6), P(wt / 2 - 0.6, top + 0.6));
   } else if (spec.pocket === 'chest-patch') {
-    const x = m.chestWidth * 0.12 + 1, y = m.armholeDepth - 2;
-    c.path(`M ${f2(x)},${f2(y)} h 11 v 12 l -5.5,1.6 l -5.5,-1.6 Z`, { stroke: c.ink, w: 0.2 });
-    c.stitch(P(x + 0.5, y + 1.2), P(x + 10.5, y + 1.2));
+    const x = m.chestWidth * 0.12 + 1.5, y = m.armholeDepth - 2;
+    c.panel(`M ${f2(x)},${f2(y)} h 11 v 12 l -5.5,1.6 l -5.5,-1.6 Z`, c.fill, 0.2);
+    c.stitchPts([P(x + 0.4, y + 2.2), P(x + 0.4, y + 11.8), P(x + 5.5, y + 13.2), P(x + 10.6, y + 11.8), P(x + 10.6, y + 2.2)]);
+    c.stitch(P(x, y + 1.8), P(x + 11, y + 1.8));
+    c.bartack(P(x + 0.4, y + 0.3), Math.PI / 2, 0.8); c.bartack(P(x + 10.6, y + 0.3), Math.PI / 2, 0.8);
   } else if (spec.pocket === 'patch' || spec.pocket === 'cargo') {
-    const y = m.bodyLength - hemBand - 20;
+    const y = bl - hemBand - 21;
     for (const s of [1, -1]) {
       const x = s > 0 ? m.hemWidth * 0.12 : -m.hemWidth * 0.12 - 14;
-      c.path(`M ${f2(x)},${f2(y)} h 14 v 15 h -14 Z`, { stroke: c.ink, w: 0.2 });
-      c.path(`M ${f2(x - 0.4)},${f2(y - 0.5)} h 14.8 v 4.5 h -14.8 Z`, { stroke: c.ink, w: 0.2, fill: c.fill });
+      c.panel(`M ${f2(x)},${f2(y)} h 14 v 15 h -14 Z`, c.fill, 0.2);
+      c.stitchPts([P(x + 0.5, y), P(x + 0.5, y + 14.5), P(x + 13.5, y + 14.5), P(x + 13.5, y)]);
+      c.panel(`M ${f2(x - 0.4)},${f2(y - 0.6)} h 14.8 v 4.8 l -7.4,1.2 l -7.4,-1.2 Z`, c.fill, 0.2);
+      c.stitchPts([P(x, y - 0.1), P(x, y + 3.7), P(x + 7, y + 4.9), P(x + 14, y + 3.7), P(x + 14, y - 0.1)]);
+      c.button(P(x + 7, y + 3.3), 0.55);
+    }
+    if (spec.category === 'jacket') { // welt chest pocket
+      const wx = -m.chestWidth * 0.12 - 12, wy = m.armholeDepth - 1;
+      c.path(`M ${f2(wx)},${f2(wy)} l 11,-1.2 v 1.6 l -11,1.2 Z`, { stroke: c.ink, w: 0.18, fill: c.fill });
+      c.bartack(P(wx, wy + 0.8), Math.PI / 2, 1.4); c.bartack(P(wx + 11, wy - 0.4), Math.PI / 2, 1.4);
     }
   }
 }
 
 // ---------------------------------------------------------------------------
+// TROUSERS AND SHORTS
+// ---------------------------------------------------------------------------
 function drawBottom(c, spec, view, codes, dims) {
   const m = spec.measurements;
   const front = view === 'front';
+  const denim = isDenim(spec);
   const wb = 4;
   const bl = m.bodyLength;
   const wR = P(m.waistWidth / 2, 0);
@@ -352,46 +608,126 @@ function drawBottom(c, spec, view, codes, dims) {
   const kneeY = m.rise + (bl - m.rise) * 0.45;
   const kR = P((outerRise + hoR.x) / 2 + 0.3, kneeY);
   c.track(wR, mir(wR), hR, rR, mir(rR), hoR, mir(hoR));
+  const elastic = spec.waistband === 'elastic' || spec.waistband === 'drawcord';
+  const sideX = y => m.waistWidth / 2 + (m.hipWidth / 2 - m.waistWidth / 2) * Math.min(1, Math.max(0, y) / hipY) - 0.4;
+  const shortLeg = m.inseam < 30;
+  const outer = shortLeg ? [wR, hR, hoR] : [wR, hR, rR, kR, hoR];
 
-  let d = `M ${pt(mir(wR))} L ${pt(wR)}` + spline([wR, hR, rR, kR, hoR]) + ` L ${pt(hiR)} Q ${pt(P(gap * 0.6 + 0.2, m.rise + (bl - m.rise) * 0.3))} ${pt(P(0, m.rise))} Q ${pt(P(-gap * 0.6 - 0.2, m.rise + (bl - m.rise) * 0.3))} ${pt(mir(hiR))} L ${pt(mir(hoR))}` + spline([mir(hoR), mir(kR), mir(rR), mir(hR), mir(wR)]) + ' Z';
-  c.path(d, { fill: c.fill });
+  const d = `M ${pt(mir(wR))} L ${pt(wR)}` + spline(outer) + ` L ${pt(hiR)} Q ${pt(P(gap * 0.6 + 0.2, m.rise + (bl - m.rise) * 0.3))} ${pt(P(0, m.rise))} Q ${pt(P(-gap * 0.6 - 0.2, m.rise + (bl - m.rise) * 0.3))} ${pt(mir(hiR))} L ${pt(mir(hoR))}` + spline([...outer].reverse().map(mir)) + ' Z';
+  c.panel(d);
+
+  // outseam topstitch (denim / chinos) and leg drape folds
+  for (const s of [1, -1]) {
+    const T = p => P(p.x * s, p.y);
+    if (denim) c.stitchPts(outer.slice(1).map((q, i, arr) => T(add(q, P(-0.65, i === arr.length - 1 ? -0.5 : 0)))));
+    if (!elastic && !denim && spec.hemFinish !== 'elastic') c.line(T(P(outerRise * 0.52, wb + (spec.pleats !== 'none' ? 10 : 2))), T(P(gap + m.legOpening / 2, bl - 0.3)), { w: 0.09, opacity: 0.45 }); // pressed crease
+    c.fold(`M ${pt(T(P(gap + 0.8, m.rise + 3)))} q ${f2(s * 1.5)},3 ${f2(s * 3)},4`);
+    c.fold(`M ${pt(T(P(outerRise * 0.45, kneeY)))} q ${f2(s * 2)},-0.6 ${f2(s * 4)},0.4`, 0.3);
+    if (spec.hemFinish === 'elastic') for (let k = 0; k < 3; k++) c.fold(`M ${pt(T(P(gap + 1 + k * m.legOpening * 0.28, bl - 6)))} q ${f2(s * 0.6)},-2 0,-4`);
+  }
 
   // waistband
   const wbR = P(m.waistWidth / 2 + 0.15, wb);
   c.path(`M ${pt(mir(wR))} L ${pt(wR)} L ${pt(wbR)} L ${pt(mir(wbR))} Z`, { fill: c.trim, w: 0.24 });
-  if (spec.waistband === 'elastic' || spec.waistband === 'drawcord') {
+  if (elastic) {
     for (let x = -m.waistWidth / 2 + 0.8; x < m.waistWidth / 2 - 0.5; x += 0.9) c.line(P(x, 0.3), P(x + 0.15, wb - 0.3), { w: 0.07, opacity: 0.6 });
-    c.stitch(P(-wbR.x + 0.3, wb / 2), P(wbR.x - 0.3, wb / 2));
+    c.stitch(P(-wbR.x + 0.3, 1.3), P(wbR.x - 0.3, 1.3)); c.stitch(P(-wbR.x + 0.3, 2.6), P(wbR.x - 0.3, 2.6));
     if (spec.waistband === 'drawcord' && front) for (const s of [1, -1]) {
-      c.circle(P(1.6 * s, wb / 2), 0.45, { fill: '#9a9a9a' });
-      c.path(`M ${f2(1.6 * s)},${f2(wb / 2)} q ${f2(0.8 * s)},6 ${f2(0.3 * s)},14`, { stroke: c.trim === c.fill ? c.ink : '#f2f2f2', w: 0.55 });
+      c.eyelet(P(1.7 * s, wb / 2), 0.5);
+      const cord = c.trim === c.fill ? (c.dark ? '#e6e6e6' : '#f2f2f2') : '#f2f2f2';
+      c.path(`M ${f2(1.7 * s)},${f2(wb / 2)} q ${f2(0.8 * s)},6 ${f2(0.3 * s)},14`, { stroke: OUTLINE, w: 0.72 });
+      c.path(`M ${f2(1.7 * s)},${f2(wb / 2)} q ${f2(0.8 * s)},6 ${f2(0.3 * s)},14`, { stroke: cord, w: 0.5 });
+      c.circle(P(0.3 * s + 1.7 * s, wb / 2 + 14.2), 0.45, { fill: cord, w: 0.12 }); // knot
     }
   } else {
-    c.stitch(P(-wbR.x + 0.4, 0.6), P(wbR.x - 0.4, 0.6)); c.stitch(P(-wbR.x + 0.4, wb - 0.6), P(wbR.x - 0.4, wb - 0.6));
-    for (const x of [-0.82, -0.45, 0.45, 0.82]) c.path(`M ${f2(x * m.waistWidth / 2 - 0.5)},-0.3 h 1 v ${wb + 1} h -1 Z`, { fill: c.trim, w: 0.16 });
-    if (front) c.circle(P(-1, wb / 2), 0.8, { fill: '#b9b9b9' });
+    c.stitch(P(-wbR.x + 0.4, 0.5), P(wbR.x - 0.4, 0.5)); c.stitch(P(-wbR.x + 0.4, wb - 0.5), P(wbR.x - 0.4, wb - 0.5));
+    for (const x of front ? [-0.82, -0.45, 0.45, 0.82] : [-0.7, 0, 0.7]) {
+      const lx = x * m.waistWidth / 2;
+      c.path(`M ${f2(lx - 0.55)},-0.3 h 1.1 v ${wb + 1.2} h -1.1 Z`, { fill: c.trim, w: 0.16 });
+      c.bartack(P(lx, 0.1), 0, 0.9); c.bartack(P(lx, wb + 0.5), 0, 0.9);
+    }
+    if (front) { c.button(P(-1.2, wb / 2), 0.85, denim ? 0 : 4); if (denim) c.circle(P(-1.2, wb / 2), 0.55, { fill: '#b98a3c', w: 0.08 }); c.buttonhole(P(-1.2, wb / 2), 1.5, false); }
+    if (!front && denim) { c.path(`M 3,0.7 h 6 v 2.6 h -6 Z`, { fill: '#8a5a33', stroke: OUTLINE, w: 0.12 }); c.text(P(6, 2), 'PATCH', { size: 0.8, fill: '#f0dcc0', weight: 800 }); }
   }
+
   if (front) {
-    if (spec.waistband === 'fitted') c.path(`M 0,${wb} L 0,${f2(m.rise - 4)} M 3.6,${wb} L 3.6,${f2(m.rise - 7)} Q 3.6,${f2(m.rise - 4)} 0.2,${f2(m.rise - 3.6)}`, { stroke: c.ink, w: 0.18, dash: '0.7 0.5' });
-    else c.line(P(0, wb), P(0, m.rise - 1), { w: 0.12, opacity: 0.6 });
-    if (spec.pocket === 'side-seam' || spec.pocket === 'cargo') for (const s of [1, -1]) c.path(`M ${f2(s * (m.waistWidth / 2 - 7))},${wb} Q ${f2(s * (m.waistWidth / 2 - 4))},${f2(hipY - 4)} ${f2(s * (m.hipWidth / 2 - 0.3))},${f2(hipY)}`, { stroke: c.ink, w: 0.22 });
-    if (spec.pocket === 'patch') for (const s of [1, -1]) c.path(`M ${f2(s * 3)},${wb + 3} h ${f2(s * 11)} v 13 h ${f2(-s * 11)} Z`, { stroke: c.ink, w: 0.2 });
+    // fly
+    if (spec.waistband === 'fitted') {
+      c.path(`M 3.6,${wb} L 3.6,${f2(m.rise - 7)} Q 3.6,${f2(m.rise - 4)} 0.2,${f2(m.rise - 3.6)}`, { stroke: c.st, w: c.stW, dash: '0.6 0.45' });
+      if (denim) c.path(`M 4.2,${wb} L 4.2,${f2(m.rise - 7)} Q 4.2,${f2(m.rise - 3.4)} 0.2,${f2(m.rise - 3)}`, { stroke: c.st, w: c.stW, dash: '0.6 0.45' });
+      c.seam(P(0, wb), P(0, m.rise - 1.5), { w: 0.18 });
+      c.bartack(P(0.4, m.rise - 3.5), Math.PI / 2, 1);
+    } else c.seam(P(0, wb), P(0, m.rise - 1), { w: 0.14, opacity: 0.6 });
+    // pleats
+    if (spec.pleats !== 'none') for (const s of [1, -1]) for (const k of spec.pleats === 'double' ? [0.24, 0.42] : [0.3]) {
+      const x = s * m.waistWidth * k;
+      c.line(P(x, wb), P(x + s * 0.3, wb + 9), { w: 0.16 });
+      c.fold(`M ${f2(x + s * 0.3)},${wb + 9} q ${f2(s * 0.3)},4 ${f2(s * 0.2)},8`);
+    }
+    // pockets
+    if (spec.pocket === 'side-seam' || spec.pocket === 'cargo') for (const s of [1, -1]) {
+      const a = P(s * (m.waistWidth / 2 - (denim ? 8 : 7)), wb), ctl = denim ? P(s * (m.waistWidth / 2 - 7.5), hipY - 2) : P(s * (m.waistWidth / 2 - 4), hipY - 4), b2 = P(s * (sideX(hipY - (denim ? 6 : 0)) - 0.3), hipY - (denim ? 6 : 0));
+      const pts = qpts(a, ctl, b2);
+      c.path(poly(pts), { stroke: OUTLINE, w: 0.22 });
+      c.stitchPts(offset(pts, s * -0.6));
+      if (denim) c.stitchPts(offset(pts, s * -1.1));
+      // visible pocket facing
+      c.path(poly(qpts(add(a, P(-s * 2.5, 0)), add(ctl, P(-s * 1.5, 2)), add(b2, P(-s * 0.2, 4)))), { stroke: c.ink, w: 0.1, opacity: 0.6 });
+      if (denim) { c.rivet(add(a, P(s * 0.3, 0.4))); c.rivet(add(b2, P(-s * 0.5, -0.3))); }
+      else { c.bartack(add(a, P(0, 0.3)), Math.PI / 2, 0.8); c.bartack(add(b2, P(-s * 0.4, 0)), 0, 0.8); }
+    }
+    if (denim) { // coin pocket
+      const x0 = m.waistWidth / 2 - 7.5;
+      c.path(`M ${f2(x0)},${wb + 1} h 5 v 5 h -5 Z`, { stroke: OUTLINE, w: 0.16 });
+      c.stitch(P(x0 + 0.4, wb + 1.6), P(x0 + 4.6, wb + 1.6)); c.rivet(P(x0 + 0.3, wb + 1.2)); c.rivet(P(x0 + 4.7, wb + 1.2));
+    }
+    if (spec.pocket === 'patch') for (const s of [1, -1]) { c.path(`M ${f2(s * 3)},${wb + 3} h ${f2(s * 11)} v 13 h ${f2(-s * 11)} Z`, { stroke: c.ink, w: 0.2 }); c.stitchPts([P(s * 3.5, wb + 3), P(s * 3.5, wb + 15.5), P(s * 13.5, wb + 15.5), P(s * 13.5, wb + 3)]); }
   } else {
-    c.path(`M ${pt(P(-m.hipWidth / 2 + 0.6, wb + 6))} L 0,${wb + 8} L ${pt(P(m.hipWidth / 2 - 0.6, wb + 6))}`, { stroke: c.ink, w: 0.18 });
-    for (const s of [1, -1]) c.path(`M ${f2(s * 4)},${wb + 11} h ${f2(s * 12)} v 13 l ${f2(-s * 6)},1.5 l ${f2(-s * 6)},-1.5 Z`, { stroke: c.ink, w: 0.2 });
+    // back: yoke (denim) or darts, centre back seam, back pockets
+    c.seam(P(0, wb), P(0, m.rise - 0.5), { w: 0.2 });
+    c.twin(P(-0.5, wb + 0.3), P(-0.5, m.rise - 2), -0.45);
+    if (denim) {
+      const yx = sideX(wb + 6);
+      c.path(`M ${pt(P(-yx + 0.1, wb + 6))} L 0,${wb + 9} L ${pt(P(yx - 0.1, wb + 6))}`, { stroke: OUTLINE, w: 0.2 });
+      c.stitchPts([P(-yx + 0.5, wb + 6.7), P(0, wb + 9.7), P(yx - 0.5, wb + 6.7)]);
+      for (const s of [1, -1]) {
+        const x0 = s * 4, y0 = wb + 11;
+        c.panel(`M ${f2(x0)},${y0} h ${f2(s * 12)} v 13 l ${f2(-s * 6)},1.8 l ${f2(-s * 6)},-1.8 Z`, c.fill, 0.2);
+        c.stitchPts([P(x0 + s * 0.5, y0), P(x0 + s * 0.5, y0 + 12.6), P(x0 + s * 6, y0 + 14.2), P(x0 + s * 11.5, y0 + 12.6), P(x0 + s * 11.5, y0)]);
+        c.path(`M ${f2(x0 + s * 2)},${y0 + 5} q ${f2(s * 2)},3 ${f2(s * 4)},0 q ${f2(s * 2)},3 ${f2(s * 4)},0`, { stroke: c.st, w: c.stW, dash: '0.6 0.45' });
+        c.rivet(P(x0 + s * 0.3, y0 + 0.3)); c.rivet(P(x0 + s * 11.7, y0 + 0.3));
+      }
+    } else {
+      for (const s of [1, -1]) {
+        const x0 = s * 4.5, y0 = wb + 8;
+        if (!elastic) dart(c, P(s * (m.waistWidth * 0.27), wb), P(s * (m.waistWidth * 0.27), wb + 7.5), 1.2);
+        c.path(`M ${f2(x0)},${y0} h ${f2(s * 12)} v 1.2 h ${f2(-s * 12)} Z`, { stroke: OUTLINE, w: 0.18, fill: c.inner });
+        c.bartack(P(x0, y0 + 0.6), Math.PI / 2, 1.3); c.bartack(P(x0 + s * 12, y0 + 0.6), Math.PI / 2, 1.3);
+        if (!elastic) { c.buttonhole(P(x0 + s * 6, y0 + 2.4), 1.3); c.button(P(x0 + s * 6, y0 + 2.6), 0.55); }
+      }
+    }
   }
   if (spec.pocket === 'cargo') for (const s of [1, -1]) {
     const x = s > 0 ? outerRise - 1 - 15 : -outerRise + 1, y = m.rise + 5;
-    if (y + 20 < bl - 4) { c.path(`M ${f2(x)},${f2(y)} h 15 v 18 h -15 Z`, { stroke: c.ink, w: 0.2, fill: c.fill }); c.path(`M ${f2(x - 0.4)},${f2(y - 0.4)} h 15.8 v 5 h -15.8 Z`, { stroke: c.ink, w: 0.2, fill: c.fill }); }
+    if (y + 20 < bl - 4) {
+      c.panel(`M ${f2(x)},${f2(y)} h 15 v 18 h -15 Z`, c.fill, 0.2);
+      c.line(P(x + 1.2, y + 1), P(x + 1.2, y + 17.5), { w: 0.1 }); c.line(P(x + 13.8, y + 1), P(x + 13.8, y + 17.5), { w: 0.1 }); // bellows
+      c.stitchPts([P(x + 0.5, y + 5), P(x + 0.5, y + 17.5), P(x + 14.5, y + 17.5), P(x + 14.5, y + 5)]);
+      c.panel(`M ${f2(x - 0.4)},${f2(y - 0.4)} h 15.8 v 5.2 h -15.8 Z`, c.fill, 0.2);
+      c.stitchPts([P(x, y + 0.2), P(x, y + 4.3), P(x + 15, y + 4.3), P(x + 15, y + 0.2)]);
+      c.circle(P(x + 7.5, y + 3), 0.6, { fill: c.metal, w: 0.12 });
+      c.bartack(P(x + 0.4, y + 5.2), Math.PI / 2, 0.8); c.bartack(P(x + 14.6, y + 5.2), Math.PI / 2, 0.8);
+    }
   }
   // hem
   for (const s of [1, -1]) {
     const T = p => P(p.x * s, p.y);
     if (spec.hemFinish === 'elastic') {
-      const a = T(P(gap + 0.2, bl - 5)), b = T(P(gap + m.legOpening - 0.2, bl - 5));
-      c.path(`M ${pt(a)} L ${pt(b)} L ${pt(T(hoR))} L ${pt(T(hiR))} Z`, { fill: c.trim, w: 0.22 });
-      c.rib(a, b, T(hiR), T(hoR));
-    } else c.stitch(T(P(gap + 0.3, bl - 2.5)), T(P(gap + m.legOpening - 0.3, bl - 2.5)));
+      const a = T(P(gap + 0.2, bl - 5)), b2 = T(P(gap + m.legOpening - 0.2, bl - 5));
+      c.path(`M ${pt(a)} L ${pt(b2)} L ${pt(T(hoR))} L ${pt(T(hiR))} Z`, { fill: c.trim, w: 0.22 });
+      c.rib(a, b2, T(hiR), T(hoR));
+      c.twin(add(a, P(0, -0.5)), add(b2, P(0, -0.5)), -0.45);
+    } else c.twin(T(P(gap + 0.3, bl - 2.5)), T(P(gap + m.legOpening - 0.3, bl - 2.5)), -0.5);
   }
   if (spec.graphicPlacement === 'leg-left' && spec.graphicText && front) c.text(P(outerRise * 0.5, m.rise + 8), spec.graphicText, { size: Math.min(2.4, 12 / spec.graphicText.length * 1.6), fill: c.dark ? '#f5f5f5' : '#151515', weight: 800 });
 
@@ -405,20 +741,46 @@ function drawBottom(c, spec, view, codes, dims) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// SKIRTS
+// ---------------------------------------------------------------------------
 function drawSkirt(c, spec, view, codes, dims) {
   const m = spec.measurements;
   const front = view === 'front';
   const wb = 4, bl = m.bodyLength;
   const wR = P(m.waistWidth / 2, 0), hipY = Math.min(18, bl * 0.35), hR = P(m.hipWidth / 2, hipY), heR = P(m.hemWidth / 2, bl);
   const dip = Math.max(0, (m.hemWidth - m.hipWidth) * 0.1);
+  const elastic = spec.waistband === 'elastic' || spec.waistband === 'drawcord';
   c.track(wR, mir(wR), hR, heR, mir(heR), P(0, bl + dip));
-  c.path(`M ${pt(mir(wR))} L ${pt(wR)} Q ${pt(P(hR.x + 0.3, hipY * 0.5))} ${pt(hR)} L ${pt(heR)} Q ${pt(P(0, bl + dip * 2))} ${pt(mir(heR))} L ${pt(mir(hR))} Q ${pt(P(-hR.x - 0.3, hipY * 0.5))} ${pt(mir(wR))} Z`, { fill: c.fill });
+  c.panel(`M ${pt(mir(wR))} L ${pt(wR)} Q ${pt(P(hR.x + 0.3, hipY * 0.5))} ${pt(hR)} L ${pt(heR)} Q ${pt(P(0, bl + dip * 2))} ${pt(mir(heR))} L ${pt(mir(hR))} Q ${pt(P(-hR.x - 0.3, hipY * 0.5))} ${pt(mir(wR))} Z`);
   const wbR = P(m.waistWidth / 2 + 0.2, wb);
   c.path(`M ${pt(mir(wR))} L ${pt(wR)} L ${pt(wbR)} L ${pt(mir(wbR))} Z`, { fill: c.trim, w: 0.24 });
-  if (spec.waistband === 'elastic' || spec.waistband === 'drawcord') for (let x = -m.waistWidth / 2 + 0.8; x < m.waistWidth / 2 - 0.5; x += 0.9) c.line(P(x, 0.3), P(x + 0.15, wb - 0.3), { w: 0.07, opacity: 0.6 });
-  c.path(`M ${pt(add(mir(heR), P(0.4, -2.2)))} Q ${pt(P(0, bl - 2.2 + dip * 2))} ${pt(add(heR, P(-0.4, -2.2)))}`, { stroke: c.ink, w: 0.14, dash: '0.7 0.5' });
-  if (!front && spec.waistband === 'fitted') { c.line(P(0, wb), P(0, wb + 20), { w: 0.25 }); c.path(`M -0.4,${wb + 20} h 0.8`, { stroke: c.ink, w: 0.3 }); }
-  if (front && spec.pocket === 'side-seam') for (const s of [1, -1]) c.path(`M ${f2(s * (m.waistWidth / 2 - 6))},${wb} Q ${f2(s * (m.waistWidth / 2 - 3.5))},${f2(hipY - 5)} ${f2(s * (m.hipWidth / 2 - 0.3))},${f2(hipY - 2)}`, { stroke: c.ink, w: 0.2 });
+  if (elastic) {
+    for (let x = -m.waistWidth / 2 + 0.8; x < m.waistWidth / 2 - 0.5; x += 0.9) c.line(P(x, 0.3), P(x + 0.15, wb - 0.3), { w: 0.07, opacity: 0.6 });
+    const n2 = Math.round(m.waistWidth / 1.8);
+    for (let i = 1; i < n2; i++) { const x = -wR.x + (2 * wR.x * i) / n2; c.fold(`M ${f2(x)},${wb + 0.3} q ${f2(x * 0.05)},3 ${f2(x * 0.1)},6`, 0.5); }
+  } else {
+    c.stitch(P(-wbR.x + 0.4, 0.5), P(wbR.x - 0.4, 0.5)); c.stitch(P(-wbR.x + 0.4, wb - 0.5), P(wbR.x - 0.4, wb - 0.5));
+    for (const s of [1, -1]) dart(c, P(s * m.waistWidth * 0.22, wb), P(s * m.waistWidth * 0.22, wb + (front ? 9 : 12)), 1.3);
+  }
+  // folds in proportion to flare
+  const flare = m.hemWidth / m.hipWidth;
+  if (flare > 1.15) for (const k of [-0.55, -0.15, 0.25, 0.6]) c.fold(`M ${f2(k * hR.x)},${f2(hipY)} Q ${f2(k * hR.x * 1.1)},${f2(hipY + (bl - hipY) * 0.5)} ${f2(k * heR.x * 0.95)},${f2(bl + dip * 1.4 * (1 - Math.abs(k)))}`, 0.45);
+  c.stitchPts(qpts(add(mir(heR), P(0.4, -2.2)), P(0, bl - 2.2 + dip * 2), add(heR, P(-0.4, -2.2)), 24));
+  if (!front && !elastic) {
+    c.seam(P(0, wb), P(0, bl), { w: 0.2 });
+    c.seam(P(0, wb), P(0, wb + 20), { w: 0.3 });
+    c.path(`M -0.4,${wb + 20} h 0.8`, { stroke: c.st, w: 0.35 });
+    c.circle(P(-0.5, 1.2), 0.28, { fill: c.metal, w: 0.08 }); c.circle(P(0.5, 1.2), 0.28, { fill: c.metal, w: 0.08 });
+    if (flare < 1.05) { // pencil: centre-back vent
+      c.path(`M 0,${f2(bl - 16)} L -2.5,${f2(bl - 15)} L -2.5,${f2(bl)}`, { stroke: c.st, w: c.stW, dash: '0.6 0.45' });
+      c.bartack(P(-1.2, bl - 15.6), 0.4, 1.2);
+    }
+  }
+  if (front && spec.pocket === 'side-seam') for (const s of [1, -1]) {
+    const pts = qpts(P(s * (m.waistWidth / 2 - 6), wb), P(s * (m.waistWidth / 2 - 3.5), hipY - 5), P(s * (m.hipWidth / 2 - 0.3), hipY - 2));
+    c.path(poly(pts), { stroke: OUTLINE, w: 0.2 }); c.stitchPts(offset(pts, s * -0.6));
+  }
   if (dims && front) {
     c.dim(mir(wR), wR, `${codes.waistWidth} ${m.waistWidth}`, -3);
     c.dim(mir(hR), hR, `${codes.hipWidth} ${m.hipWidth}`);
@@ -447,7 +809,7 @@ export function renderFlats(spec, { mode = 'color', dims = true, labels = true, 
     const tx = x - c.minX + pad;
     x += w + pad * 2 + gapX;
     const label = labels ? `<text x="${f2(c.minX + w / 2)}" y="${f2(minY + 2.5)}" font-size="2" font-family="Inter, Arial, sans-serif" font-weight="700" letter-spacing="0.3" fill="#7a7a7a" text-anchor="middle">${view.toUpperCase()}</text>` : '';
-    return `<g transform="translate(${f2(tx)} 0)">${label}${c.out.join('')}</g>`;
+    return `${c.defs()}<g transform="translate(${f2(tx)} 0)">${label}${c.out.join('')}</g>`;
   });
   const W = x - gapX;
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 ${f2(minY)} ${f2(W)} ${f2(maxY - minY)}" preserveAspectRatio="xMidYMid meet" width="100%" height="100%">${parts.join('')}</svg>`;
