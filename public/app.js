@@ -4,9 +4,14 @@ import { create3D } from './three-view.js';
 import { renderTechPack } from './techpack.js';
 
 const $ = s => document.querySelector(s);
-const STORE = 'garment-studio-v1';
+const STORE = 'garment-studio-v1';            // old single-design save (migrated)
+const LIB = 'garment-studio-designs-v1';
 
-let state = load() || { spec: null, messages: [], revisions: [] };
+// All designs live in one library; `state` is the design currently open.
+const newId = () => Math.random().toString(36).slice(2, 10);
+const blank = () => ({ id: newId(), created: Date.now(), updated: Date.now(), spec: null, messages: [], revisions: [] });
+let lib = loadLib();
+let state = lib.designs.find(d => d.id === lib.current) || lib.designs[0];
 let tab = 'sketch';
 let busy = false;
 const three = create3D($('#three'));
@@ -17,8 +22,29 @@ const isBusy = r => !!r && !r.error && (r.stage === 'photo' || r.stage === 'mesh
 const currentReal = () => state.spec && state.real && state.real.key === specKey(state.spec) ? state.real : null;
 
 
-function load() { try { return JSON.parse(localStorage.getItem(STORE)); } catch { return null; } }
-function save() { try { localStorage.setItem(STORE, JSON.stringify(state)); } catch { /* storage full or blocked */ } }
+function loadLib() {
+  let l = null;
+  try { l = JSON.parse(localStorage.getItem(LIB)); } catch { /* blocked */ }
+  if (!l?.designs?.length) {
+    let old = null;
+    try { old = JSON.parse(localStorage.getItem(STORE)); } catch { /* blocked */ }
+    const first = old?.spec ? { ...blank(), ...old, id: newId() } : blank();
+    l = { current: first.id, designs: [first] };
+  }
+  return l;
+}
+let warnedFull = false;
+function save() {
+  state.updated = Date.now();
+  lib.current = state.id;
+  for (const d of lib.designs) {   // keep each design's history bounded so many designs fit in browser storage
+    if (d.revisions.length > 30) d.revisions.splice(0, d.revisions.length - 30);
+    if (d.messages.length > 80) d.messages.splice(0, d.messages.length - 80);
+  }
+  try { localStorage.setItem(LIB, JSON.stringify(lib)); }
+  catch { if (!warnedFull) { warnedFull = true; alert('Browser storage is full - delete some designs so new changes can be saved.'); } }
+  updateDesignsBtn();
+}
 
 const SUGGEST_START = [
   'Oversized hoodie in olive with cream rib cuffs and a kangaroo pocket',
@@ -91,6 +117,7 @@ async function send(text) {
 function applySpec(spec, note) {
   const prev = state.spec;
   state.spec = normalize(spec);
+  if (!prev) state.spec.name = uniqueName(state.spec.name);
   state.revisions.push({ spec: state.spec, note, time: Date.now() });
   if (state.revisions.length > 60) state.revisions.splice(0, state.revisions.length - 60);
   save();
@@ -228,10 +255,7 @@ $('#undoBtn').onclick = () => {
   state.messages.push({ role: 'assistant', content: `Undid: ${undone.note}` });
   save(); renderAll(prev); renderChat();
 };
-$('#newBtn').onclick = () => {
-  if (state.spec && !confirm('Start a new design? The current one will be cleared.')) return;
-  state = { spec: null, messages: [], revisions: [] }; save(); renderReal(); three.resetView(); renderAll(); renderChat();
-};
+$('#newBtn').onclick = () => newDesign();
 $('#pdfBtn').onclick = () => {
   if (!state.spec) return alert('Describe a garment first.');
   $('#print').innerHTML = renderTechPack(state.spec, { revisions: state.revisions.slice(-14), snapshots: snapshots() });
@@ -338,3 +362,121 @@ $('#meshBtn').onclick = () => startReal('mesh');
 $('#photoZoom').onclick = () => { $('#photoZoom').hidden = true; };
 for (const b of document.querySelectorAll('#realSeg button')) b.onclick = () => { realMode = b.dataset.mode; renderReal(); };
 renderReal();
+
+// ---------------------------------------------------------------------------
+// Design library: several designs, duplicate for variations, combined tech packs
+// ---------------------------------------------------------------------------
+let selected = new Set();
+
+function uniqueName(name) {
+  const taken = new Set(lib.designs.filter(d => d !== state && d.spec).map(d => d.spec.name));
+  if (!taken.has(name)) return name;
+  const base = name.replace(/\s+\d+$/, '');
+  for (let i = 2; ; i++) { const n = `${base} ${String(i).padStart(2, '0')}`; if (!taken.has(n)) return n; }
+}
+function updateDesignsBtn() {
+  const n = lib.designs.filter(d => d.spec).length;
+  $('#designsBtn').textContent = `Designs${n ? ` (${n})` : ''}`;
+}
+function openDesign(id) {
+  if (busy) return alert('Wait for the current change to finish first.');
+  const d = lib.designs.find(x => x.id === id);
+  if (!d) return;
+  state = d; lib.current = d.id; save();
+  three.resetView(); shownGlb = null;
+  renderAll(); renderChat(); renderReal();
+  if (state.real?.id && isBusy(state.real)) pollReal();
+}
+function newDesign() {
+  if (busy) return;
+  if (!state.spec) { $('#input').focus(); closeDesigns(); return; }   // already on an empty design
+  const d = blank(); lib.designs.unshift(d);
+  openDesign(d.id); closeDesigns(); $('#input').focus();
+}
+function duplicateDesign(id) {
+  const src = lib.designs.find(x => x.id === id);
+  if (!src?.spec) return;
+  const spec = structuredClone(src.spec);
+  spec.styleNumber = 'GS-' + String(Math.floor(1000 + Math.random() * 9000));
+  const d = { ...blank(), spec, real: src.real ? structuredClone(src.real) : undefined,
+    messages: [{ role: 'assistant', content: `Copy of ${src.spec.name}. Ask for changes to make a variation, e.g. "make it olive" or "crop it 5 cm".` }],
+    revisions: [{ spec, note: `Duplicated from ${src.spec.name}`, time: Date.now() }] };
+  const prevState = state; state = d; spec.name = uniqueName(`${src.spec.name.replace(/\s+\d+$/, '')} 02`); state = prevState;
+  lib.designs.splice(lib.designs.indexOf(src), 0, d);
+  save(); renderDesigns();
+}
+function deleteDesign(id) {
+  const d = lib.designs.find(x => x.id === id);
+  if (!d || !confirm(`Delete "${d.spec?.name || 'Untitled'}"? This can't be undone.`)) return;
+  lib.designs.splice(lib.designs.indexOf(d), 1);
+  selected.delete(id);
+  if (!lib.designs.length) lib.designs.push(blank());
+  if (d === state) openDesign(lib.designs[0].id); else save();
+  renderDesigns();
+}
+
+const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function thumb(d) {
+  const r = d.real && d.real.key === specKey(d.spec) ? d.real : null;
+  if (r?.photos?.front) return `<img src="${asset(r.photos.front)}" alt="">`;
+  return renderFlats(d.spec, { mode: 'color', dims: false, labels: false, views: ['front'] });
+}
+function renderDesigns() {
+  const list = lib.designs.filter(d => d.spec);
+  for (const id of [...selected]) if (!list.some(d => d.id === id)) selected.delete(id);
+  $('#dsCount').textContent = `${list.length} design${list.length === 1 ? '' : 's'}`;
+  $('#dsPdf').textContent = selected.size ? `Tech pack for ${selected.size} selected` : 'Tech pack for selected';
+  $('#dsPdf').disabled = !selected.size;
+  $('#dsAll').textContent = list.length && selected.size === list.length ? 'Clear selection' : 'Select all';
+  $('#dsGrid').innerHTML = list.length ? list.map(d => `
+    <div class="ds-card ${d.id === state.id ? 'current' : ''} ${selected.has(d.id) ? 'sel' : ''}" data-id="${d.id}">
+      <label class="ds-check" title="Include in tech pack"><input type="checkbox" ${selected.has(d.id) ? 'checked' : ''}></label>
+      <div class="ds-thumb" data-act="open">${thumb(d)}</div>
+      <div class="ds-meta"><b>${esc(d.spec.name)}</b><span>${esc(d.spec.styleNumber)} · ${esc(CATEGORIES[d.spec.category].label)}${d.id === state.id ? ' · open now' : ''}</span>
+        <span>Edited ${new Date(d.updated).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</span></div>
+      <div class="ds-actions"><button data-act="open">Open</button><button data-act="dup">Duplicate</button><button data-act="del" class="ghost" title="Delete this design" aria-label="Delete">🗑</button></div>
+    </div>`).join('') : '<p class="ds-empty">No designs yet. Describe a garment in the chat to start your first one.</p>';
+  for (const card of $('#dsGrid').querySelectorAll('.ds-card')) {
+    const id = card.dataset.id;
+    card.querySelector('input').onchange = e => { e.target.checked ? selected.add(id) : selected.delete(id); renderDesigns(); };
+    for (const b of card.querySelectorAll('[data-act]')) b.onclick = () => {
+      if (b.dataset.act === 'open') { openDesign(id); closeDesigns(); }
+      if (b.dataset.act === 'dup') duplicateDesign(id);
+      if (b.dataset.act === 'del') deleteDesign(id);
+    };
+  }
+}
+function openDesigns() { renderDesigns(); $('#designs').hidden = false; }
+function closeDesigns() { $('#designs').hidden = true; }
+
+// One PDF with every selected design's tech pack, in gallery order.
+function printSelected() {
+  const list = lib.designs.filter(d => d.spec && selected.has(d.id));
+  if (!list.length) return;
+  const html = list.map(d => {
+    const r = d.real && d.real.key === specKey(d.spec) ? d.real : null;
+    let shots;
+    if (r?.photos?.front) shots = [r.photos.front, r.photos.back].filter(Boolean).map(asset);
+    else { three.update(d.spec); shots = [three.snapshot(0.55, 480, 640), three.snapshot(Math.PI + 0.55, 480, 640)]; }
+    return renderTechPack(d.spec, { revisions: d.revisions.slice(-14), snapshots: shots });
+  }).join('');
+  if (state.spec) { three.update(state.spec); shownGlb = null; renderReal(); }
+  $('#print').innerHTML = html;
+  const title = document.title;
+  document.title = list.length === 1 ? `${list[0].spec.styleNumber} ${list[0].spec.name} - Tech pack` : `Tech packs - ${list.length} styles`;
+  const imgs = [...$('#print').querySelectorAll('img')].filter(i => !i.complete);
+  Promise.all(imgs.map(i => new Promise(res => { i.onload = i.onerror = res; }))).then(() => setTimeout(() => { window.print(); document.title = title; }, 50));
+}
+
+$('#designsBtn').onclick = openDesigns;
+$('#dsClose').onclick = closeDesigns;
+$('#designs').onclick = e => { if (e.target.id === 'designs') closeDesigns(); };
+$('#dsNew').onclick = newDesign;
+$('#dsPdf').onclick = printSelected;
+$('#dsAll').onclick = () => {
+  const list = lib.designs.filter(d => d.spec);
+  selected = selected.size === list.length ? new Set() : new Set(list.map(d => d.id));
+  renderDesigns();
+};
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#designs').hidden) closeDesigns(); });
+updateDesignsBtn();

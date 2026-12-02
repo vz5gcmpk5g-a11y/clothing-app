@@ -17,6 +17,7 @@
       <span id="engine" class="badge">…</span>
       <div class="spacer"></div>
       <button id="undoBtn" class="ghost" title="Undo last change">Undo</button>
+      <button id="designsBtn" class="ghost" title="All your designs - pick several for one tech pack">Designs</button>
       <button id="newBtn" class="ghost">New design</button>
       <button id="pdfBtn" class="primary">Tech pack PDF</button>
     </header>
@@ -56,6 +57,20 @@
     </main>
 
     <aside class="specpanel" id="specpanel"></aside>
+  </div>
+  <div class="designs" id="designs" hidden>
+    <div class="ds-panel" role="dialog" aria-label="Your designs">
+      <div class="ds-head">
+        <h2>Your designs</h2><span class="ds-count" id="dsCount"></span>
+        <div class="spacer"></div>
+        <button id="dsAll" class="ghost">Select all</button>
+        <button id="dsNew" class="ghost">+ New design</button>
+        <button id="dsPdf" class="primary">Tech pack for selected</button>
+        <button id="dsClose" class="ghost" aria-label="Close">✕</button>
+      </div>
+      <p class="ds-hint">Tick the designs you want and download one tech pack PDF for all of them. Use Duplicate to try variations of a design.</p>
+      <div class="ds-grid" id="dsGrid"></div>
+    </div>
   </div>
   <div id="print" class="print-root"></div>
   <script type="module" src="/app.js"></script>

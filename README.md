@@ -40,6 +40,10 @@ Models are tried in order, and you can override them with comma-separated lists:
 - `FAL_IMAGE_MODEL`, default `fal-ai/nano-banana-pro/edit,fal-ai/nano-banana/edit,fal-ai/flux-pro/kontext`
 - `FAL_3D_MODEL`, default `fal-ai/hunyuan3d-v21,fal-ai/hunyuan3d/v2,fal-ai/trellis`
 
+## Several designs and combined tech packs
+
+Every design is kept in a library in your browser (**Designs** in the top bar), with its own chat, history and realistic photos. Use **Duplicate** to try variations of a design, such as other colours or lengths. Tick any number of designs and choose **Tech pack for selected** to get one PDF with each design's 4 pages. Designs are stored in this browser only, so another device or browser won't see them.
+
 ## Supported garments
 
 T-shirt, long-sleeve tee, sweatshirt, hoodie, shirt, jacket, dress, trousers, shorts, skirt.
