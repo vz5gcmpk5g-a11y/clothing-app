@@ -504,7 +504,7 @@ export function create3D(container) {
     real.scale.setScalar(k);
     const c = box.getCenter(new THREE.Vector3()).multiplyScalar(k);
     real.position.set(controls.target.x - c.x, controls.target.y - c.y, controls.target.z - c.z);
-    real.traverse(o => { if (o.isMesh) { [].concat(o.material).forEach(mm => { if (mm.map) mm.map.colorSpace = THREE.SRGBColorSpace; mm.side = THREE.DoubleSide; }); } });
+    real.traverse(o => { if (o.isMesh) { [].concat(o.material).forEach(mm => { if (mm.map) mm.map.colorSpace = THREE.SRGBColorSpace; mm.side = THREE.DoubleSide; mm.metalness = 0; mm.roughness = Math.max(0.85, mm.roughness ?? 1); mm.needsUpdate = true; }); } });
     if (garment) garment.children.forEach(ch => { ch.visible = ch.userData.shadow === true; });
     scene.add(real);
     paramSize = lastSize; lastSize = size.multiplyScalar(k);
