@@ -2,7 +2,7 @@
 // measurements (cm), so a change to any measurement redraws the same design.
 // Draws construction detail a factory needs: seams, topstitching, bartacks,
 // buttonholes, eyelets, darts, yokes, plackets, labels and fold shading.
-import { group, gradedTable } from '/shared/spec.js';
+import { group, gradedTable, applyFit } from '/shared/spec.js';
 
 const OUTLINE = '#141414';
 const ACCENT = '#d4462f';
@@ -158,7 +158,7 @@ function drawTop(c, spec, view, codes, dims) {
   const knit = isKnit(spec);
   const bl = m.bodyLength;
   const hpsR = P(m.neckWidth / 2, 0);
-  const slope = spec.fit === 'oversized' ? 3 : 4.2;
+  const slope = spec.fit === 'oversized' ? 3 : spec.fit === 'slim' ? 4.8 : 4.2;
   const spR = P(m.shoulderWidth / 2, slope);
   const apR = P(m.chestWidth / 2, m.armholeDepth);
   const waistY = isDress ? m.waistLength : m.armholeDepth + (bl - m.armholeDepth) * 0.5;
@@ -792,11 +792,24 @@ function drawSkirt(c, spec, view, codes, dims) {
 export function renderFlats(spec, { mode = 'color', dims = true, labels = true, views = ['front', 'back'] } = {}) {
   const codes = Object.fromEntries(gradedTable(spec).map(r => [r.key, r.code]));
   const g = group(spec);
+  const draw = (sp, view) => {
+    const c = new Canvas(sp, mode);
+    if (g === 'top' || g === 'dress') drawTop(c, sp, view, codes, dims);
+    else if (g === 'bottom') drawBottom(c, sp, view, codes, dims);
+    else drawSkirt(c, sp, view, codes, dims);
+    return c;
+  };
+  // Keep the drawing scale steady across fits: the frame always has room for
+  // the oversized version of this design, so a slim or regular fit is drawn
+  // visibly smaller inside it instead of being zoomed up to fill the space.
+  const roomy = spec.fit === 'oversized' ? null : applyFit(spec, 'oversized');
   const groups = views.map(view => {
-    const c = new Canvas(spec, mode);
-    if (g === 'top' || g === 'dress') drawTop(c, spec, view, codes, dims);
-    else if (g === 'bottom') drawBottom(c, spec, view, codes, dims);
-    else drawSkirt(c, spec, view, codes, dims);
+    const c = draw(spec, view);
+    if (roomy) {
+      const r = draw(roomy, view);
+      c.minX = Math.min(c.minX, r.minX); c.maxX = Math.max(c.maxX, r.maxX);
+      c.minY = Math.min(c.minY, r.minY); c.maxY = Math.max(c.maxY, r.maxY);
+    }
     return { view, c };
   });
   const pad = 6, gapX = 14;

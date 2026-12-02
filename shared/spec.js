@@ -65,7 +65,7 @@ const DEFAULTS = {
   tshirt: { fabric: 'Cotton single jersey', gsm: 180, neckline: 'crew', sleeve: 'short', cuffs: 'hemmed', hemFinish: 'hemmed', m: {} },
   longsleeve: { fabric: 'Cotton single jersey', gsm: 200, neckline: 'crew', sleeve: 'long', cuffs: 'rib', hemFinish: 'hemmed', m: { sleeveLength: 63, sleeveOpening: 9 } },
   sweatshirt: { fabric: 'Cotton/poly brushed fleece', gsm: 340, neckline: 'crew', sleeve: 'long', cuffs: 'rib', hemFinish: 'rib', m: { bodyLength: 68, chestWidth: 56, hemWidth: 48, shoulderWidth: 50, armholeDepth: 25, sleeveLength: 61, sleeveOpening: 9, neckWidth: 18 } },
-  hoodie: { fabric: 'Cotton/poly brushed fleece', gsm: 380, neckline: 'none', sleeve: 'long', cuffs: 'rib', hemFinish: 'rib', pocket: 'kangaroo', hood: true, sleeveStyle: 'drop-shoulder', m: { bodyLength: 70, chestWidth: 57, hemWidth: 49, shoulderWidth: 51, armholeDepth: 26, sleeveLength: 62, sleeveOpening: 9.5, neckWidth: 19, frontNeckDrop: 11, hoodHeight: 35 } },
+  hoodie: { fabric: 'Cotton/poly brushed fleece', gsm: 380, neckline: 'none', sleeve: 'long', cuffs: 'rib', hemFinish: 'rib', pocket: 'kangaroo', hood: true, m: { bodyLength: 70, chestWidth: 57, hemWidth: 49, shoulderWidth: 51, armholeDepth: 26, sleeveLength: 62, sleeveOpening: 9.5, neckWidth: 19, frontNeckDrop: 11, hoodHeight: 35 } },
   shirt: { fabric: 'Cotton poplin', gsm: 120, neckline: 'collar', sleeve: 'long', cuffs: 'button-cuff', hemFinish: 'hemmed', closure: 'buttons', pocket: 'chest-patch', hemShape: 'curved', m: { bodyLength: 76, chestWidth: 54, waistWidth: 51, hemWidth: 52, shoulderWidth: 46, armholeDepth: 24, sleeveLength: 64, sleeveOpening: 12, neckWidth: 16, frontNeckDrop: 8 } },
   jacket: { fabric: 'Cotton twill', gsm: 280, neckline: 'collar', sleeve: 'long', cuffs: 'button-cuff', hemFinish: 'hemmed', closure: 'full-zip', pocket: 'patch', m: { bodyLength: 68, chestWidth: 58, waistWidth: 56, hemWidth: 56, shoulderWidth: 49, armholeDepth: 26, sleeveLength: 64, sleeveOpening: 14, neckWidth: 18, frontNeckDrop: 8 } },
   dress: { fabric: 'Viscose crepe', gsm: 150, neckline: 'scoop', sleeve: 'short', cuffs: 'hemmed', hemFinish: 'hemmed', m: { bodyLength: 100, chestWidth: 46, waistWidth: 38, hemWidth: 70, shoulderWidth: 38, armholeDepth: 20, sleeveLength: 15, sleeveOpening: 15, neckWidth: 18, frontNeckDrop: 12, waistLength: 40 } },
@@ -81,12 +81,12 @@ export function defaultSpec(category = 'tshirt', keep = {}) {
   const measurements = group === 'top' || group === 'dress'
     ? { ...zero, ...BASE_TOP, ...d.m }
     : { ...zero, ...d.m };
-  return normalize({
+  const spec = normalize({
     name: keep.name || `${CATEGORIES[category].label} 01`,
     styleNumber: keep.styleNumber || 'GS-' + String(Math.floor(1000 + Math.random() * 9000)),
     season: keep.season || 'SS27',
     category,
-    fit: keep.fit || 'regular',
+    fit: 'regular',
     fabric: d.fabric,
     gsm: d.gsm,
     colorMain: keep.colorMain || '#2f3b52',
@@ -110,6 +110,7 @@ export function defaultSpec(category = 'tshirt', keep = {}) {
     constructionNotes: [],
     extraTrims: [],
   });
+  return keep.fit && keep.fit !== 'regular' ? applyFit(spec, keep.fit) : spec;
 }
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -191,6 +192,68 @@ export function normalize(s) {
   });
   return spec;
 }
+
+// How each fit differs from the regular block, in cm on the flat garment.
+// Changing fit moves the measurements by the difference between the two fits,
+// so the sketch, the photos and the tech pack all change with it.
+const FIT_DELTAS = {
+  top: {
+    oversized: { chestWidth: 8, waistWidth: 9, hemWidth: 7, shoulderWidth: 10, armholeDepth: 4, bodyLength: 4, neckWidth: 1, hoodHeight: 1 },
+    slim: { chestWidth: -4, waistWidth: -6, hemWidth: -4, shoulderWidth: -2, armholeDepth: -1.5, bodyLength: -1 },
+  },
+  dress: {
+    oversized: { chestWidth: 8, waistWidth: 12, hemWidth: 10, shoulderWidth: 8, armholeDepth: 3, bodyLength: 3 },
+    slim: { chestWidth: -3, waistWidth: -3, hemWidth: -8, shoulderWidth: -1, armholeDepth: -1 },
+  },
+  bottom: {
+    oversized: { hipWidth: 5, thighWidth: 5, legOpening: 5, rise: 2 },
+    slim: { hipWidth: -2, thighWidth: -3, legOpening: -3.5, rise: -1 },
+  },
+  skirt: {
+    oversized: { hipWidth: 4, hemWidth: 10 },
+    slim: { hipWidth: -1.5, hemWidth: -8 },
+  },
+};
+// Sleeves depend on their length: a dropped shoulder shortens a long sleeve,
+// while an oversized short sleeve gets longer and wider.
+function fitDelta(spec, fit) {
+  const g = CATEGORIES[spec.category].group;
+  const d = { ...(FIT_DELTAS[g][fit] || {}) };
+  if ((g === 'top' || g === 'dress') && spec.sleeve !== 'none') {
+    const short = spec.sleeve === 'short' || spec.sleeve === 'elbow';
+    if (fit === 'oversized') { d.sleeveLength = short ? 4 : -4; d.sleeveOpening = short ? 3.5 : spec.cuffs === 'rib' ? 1 : 2.5; }
+    if (fit === 'slim') { d.sleeveLength = short ? -1 : 0; d.sleeveOpening = short ? -2 : -1; }
+  }
+  return d;
+}
+export function applyFit(s, fit) {
+  const spec = structuredClone(s);
+  const from = ENUMS.fit.includes(spec.fit) ? spec.fit : 'regular';
+  if (!ENUMS.fit.includes(fit) || fit === from) return normalize(spec);
+  const a = fitDelta(spec, from), b = fitDelta(spec, fit), m = spec.measurements;
+  for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) if (m[k]) m[k] += (b[k] || 0) - (a[k] || 0);
+  const g = CATEGORIES[spec.category].group;
+  if (g === 'bottom') m.bodyLength = 0;                       // recomputed from rise + inseam
+  if (g === 'top' && spec.sleeve !== 'none') {
+    if (fit === 'oversized' && spec.sleeveStyle === 'set-in') spec.sleeveStyle = 'drop-shoulder';
+    else if (from === 'oversized' && spec.sleeveStyle === 'drop-shoulder') spec.sleeveStyle = 'set-in';
+  }
+  spec.fit = fit;
+  return normalize(spec);
+}
+// If the fit label changed but the measurements barely moved (so the sketch
+// would look the same), grade the measurements to match the new fit.
+export function ensureFitShows(prev, next) {
+  const base = prev && prev.category === next.category ? normalize(prev) : defaultSpec(next.category);
+  if (base.fit === next.fit) return next;
+  const key = FIT_KEY[CATEGORIES[next.category].group];
+  const expected = applyFit(base, next.fit).measurements[key] - base.measurements[key];
+  const actual = next.measurements[key] - base.measurements[key];
+  if (!expected || actual * Math.sign(expected) >= Math.abs(expected) * 0.5) return next;
+  return applyFit({ ...next, fit: base.fit }, next.fit);
+}
+// The measurement that best shows fit for a garment group.
+export const FIT_KEY = { top: 'chestWidth', dress: 'chestWidth', bottom: 'thighWidth', skirt: 'hemWidth' };
 
 export function group(spec) { return CATEGORIES[spec.category].group; }
 
@@ -335,7 +398,7 @@ export function parseRequest(text, current) {
     changes.push(`New design: ${CATEGORIES[spec.category].label}`);
   }
   const g = CATEGORIES[spec.category].group;
-  const m = spec.measurements;
+  let m = spec.measurements;
   const set = (k, v, msg) => { if (spec[k] !== v) { spec[k] = v; changes.push(msg); } };
 
   // Colours ("navy with white trim", "in olive")
@@ -351,12 +414,13 @@ export function parseRequest(text, current) {
   }
 
   // Fit
-  if (/oversi[sz]ed|boxy|relaxed|\bloose\b|baggy/.test(t)) {
-    if (spec.fit !== 'oversized') { spec.fit = 'oversized'; scaleFit(spec, 1); changes.push('Oversized fit'); }
-  } else if (/\b(slim|fitted|tight|skinny)\b/.test(t)) {
-    if (spec.fit !== 'slim') { const from = spec.fit; spec.fit = 'slim'; scaleFit(spec, from === 'oversized' ? -2 : -1); changes.push('Slim fit'); }
-  } else if (/regular fit|classic fit/.test(t) && spec.fit !== 'regular') {
-    scaleFit(spec, spec.fit === 'oversized' ? -1 : 1); spec.fit = 'regular'; changes.push('Regular fit');
+  const wantFit = /oversi[sz]ed|boxy|relaxed|\bloose\b|baggy/.test(t) ? 'oversized'
+    : /\b(slim|tight|skinny)\b|fitted(?! waist)/.test(t) ? 'slim'
+    : /\b(regular|classic|standard|normal)( fit)?\b/.test(t) ? 'regular' : null;
+  if (wantFit && wantFit !== spec.fit) {
+    spec = applyFit(spec, wantFit);
+    changes.push(`${wantFit[0].toUpperCase() + wantFit.slice(1)} fit`);
+    m = spec.measurements;
   }
 
   if (g === 'top' || g === 'dress') {
@@ -476,10 +540,3 @@ export function parseRequest(text, current) {
 }
 
 function lum2(hex) { const n = parseInt(hex.slice(1), 16); return (0.3 * ((n >> 16) & 255) + 0.59 * ((n >> 8) & 255) + 0.11 * (n & 255)) / 255; }
-
-function scaleFit(spec, steps) {
-  const m = spec.measurements;
-  const add = (k, v) => { if (m[k]) m[k] += v * steps; };
-  add('chestWidth', 4); add('waistWidth', 4); add('hemWidth', 4); add('shoulderWidth', 4); add('armholeDepth', 2);
-  add('bodyLength', 2); add('sleeveOpening', 1); add('hipWidth', 3); add('thighWidth', 2.5); add('legOpening', 2);
-}

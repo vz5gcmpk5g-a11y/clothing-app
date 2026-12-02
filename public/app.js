@@ -1,4 +1,4 @@
-import { CATEGORIES, ENUMS, POMS, defaultSpec, normalize, group, gradedTable, placedGraphic } from '/shared/spec.js';
+import { CATEGORIES, ENUMS, POMS, defaultSpec, normalize, applyFit, group, gradedTable, placedGraphic } from '/shared/spec.js';
 import { renderFlats } from './sketch.js';
 import { createModelView } from './model-view.js';
 import { renderTechPack } from './techpack.js';
@@ -219,7 +219,8 @@ function panelEdit(key, value) {
   } else if (key === 'hood') {
     next.hood = value === 'true';
     if (next.hood) next.neckline = 'none'; else if (next.neckline === 'none') next.neckline = 'crew';
-  } else if (key === 'gsm') next.gsm = parseInt(value, 10);
+  } else if (key === 'fit') next = applyFit(next, value);
+  else if (key === 'gsm') next.gsm = parseInt(value, 10);
   else next[key] = value;
   const shown = key === 'category' ? CATEGORIES[value].label : key.startsWith('color') ? value.toUpperCase() : value;
   applySpec(next, `${LABELS[key] || cap(key.replace(/([A-Z])/g, ' $1'))}: ${shown} (edited)`);

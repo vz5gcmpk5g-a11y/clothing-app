@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Anthropic from '@anthropic-ai/sdk';
 import { Readable } from 'node:stream';
-import { ENUMS, POMS, CATEGORIES, normalize, parseRequest, defaultSpec } from './shared/spec.js';
+import { ENUMS, POMS, CATEGORIES, normalize, parseRequest, defaultSpec, ensureFitShows } from './shared/spec.js';
 import { hasFal, startRender, getJob, allowedAsset } from './render.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -48,6 +48,7 @@ Rules:
 - Set measurements that do not apply to the category to 0. Categories: ${Object.entries(CATEGORIES).map(([k, c]) => `${k} (${c.group})`).join(', ')}.
 - For bottoms, bodyLength = rise + inseam - 2 (outseam). For dresses, waistLength is HPS to waist seam.
 - "3 cm shorter" means subtract 3 from the current value. Convert inches to cm. Use realistic industry measurements when the designer is vague ("cropped", "oversized", "midi").
+- fit must be visible in the measurements, because the sketch is drawn from them: a fit word with unchanged measurements draws the same garment. Compared with a regular fit of the same garment, on the flat: oversized tops = chestWidth +8, waistWidth +9, hemWidth +7, shoulderWidth +10 with sleeveStyle "drop-shoulder", armholeDepth +4, bodyLength +4, long sleeves 4 shorter (the shoulder drops) or short sleeves 4 longer and 3.5 wider; slim tops = chestWidth -4, waistWidth -6, hemWidth -4, shoulderWidth -2, armholeDepth -1.5. Oversized/baggy bottoms = hipWidth +5, thighWidth +5, legOpening +5, rise +2 (waistWidth stays, it has to fit the body); slim bottoms = hipWidth -2, thighWidth -3, legOpening -3.5. Regular-fit starting points for size M: t-shirt chest 52 / shoulder 46 / length 70; sweatshirt 56 / 50 / 68; hoodie 57 / 51 / 70; shirt 54 / 46 / 76; trousers hip 52 / thigh 32 / leg opening 20. When the designer changes fit on an existing design, move the current measurements by the difference between the two fits.
 - colorMain/colorTrim are hex colours like #1f2a44. stitchColor is a hex colour for contrast topstitching, or "" for tonal thread.
 - graphics: printed text elements on the garment (the designer can also drag them in the app, so keep existing ones exactly as they are unless asked to change them). Each has id (keep existing ids; any short new id for a new one), text, view (front/back), x and y in cm on the flat garment (x from the centre line, positive = right as you look at that view; y down from the top edge: HPS for tops and dresses, waist edge for bottoms and skirts), size (letter height in cm) and color (hex, or "" to contrast automatically with the fabric). Typical chest print: x 0, y about armholeDepth - 3, size 3 to 5. Left chest logo: x about chestWidth * 0.22, size about 2. Keep the text inside the garment.
 - constructionNotes: concise factory instructions (seam types, stitch, finishes) for anything specific to this design, especially details the drawing cannot show. extraTrims: trims beyond the obvious (main fabric, rib, zips, buttons, labels and thread are added automatically).
@@ -72,7 +73,7 @@ async function designWithClaude(messages, spec) {
   if (response.stop_reason === 'max_tokens') throw new Error('The AI response was cut off.');
   const text = response.content.filter(b => b.type === 'text').map(b => b.text).join('');
   const out = JSON.parse(text);
-  return { reply: out.reply, changes: out.changes, spec: normalize(out.spec), engine: 'claude' };
+  return { reply: out.reply, changes: out.changes, spec: ensureFitShows(spec, normalize(out.spec)), engine: 'claude' };
 }
 
 function designOffline(messages, spec) {
