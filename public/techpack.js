@@ -1,4 +1,4 @@
-import { CATEGORIES, SIZES, BASE_SIZE, gradedTable, billOfMaterials, defaultConstruction } from '/shared/spec.js';
+import { CATEGORIES, SIZES, BASE_SIZE, gradedTable, billOfMaterials, defaultConstruction, graphicPlacementText } from '/shared/spec.js';
 import { renderFlats } from './sketch.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -34,7 +34,7 @@ export function renderTechPack(spec, { revisions = [], snapshots = [] } = {}) {
     spec.sleeve !== 'none' && ['Sleeve', cap(spec.sleeve)], spec.cuffs !== 'none' && ['Cuffs', cap(spec.cuffs)],
     spec.closure !== 'none' && ['Closure', cap(spec.closure)], spec.pocket !== 'none' && ['Pockets', cap(spec.pocket)],
     spec.waistband !== 'none' && ['Waistband', cap(spec.waistband)], ['Hem', cap(spec.hemFinish)],
-    spec.graphicPlacement !== 'none' && ['Artwork', `${spec.graphicText ? `"${spec.graphicText}" - ` : ''}${cap(spec.graphicPlacement)}`],
+    ...(spec.graphics || []).map(e => ['Artwork', `"${e.text}" - ${graphicPlacementText(spec, e)}`]),
   ].filter(Boolean);
 
   // Page 1: overview
@@ -42,7 +42,7 @@ export function renderTechPack(spec, { revisions = [], snapshots = [] } = {}) {
     <div class="tp-overview">
       <div class="tp-flats">${renderFlats(spec, { mode: 'color', dims: false })}</div>
       <aside class="tp-side">
-        ${snapshots.length ? `<div class="tp-3d">${snapshots.map(s => `<img src="${s}" alt="3D view">`).join('')}</div>` : ''}
+        ${snapshots.length ? `<div class="tp-3d">${snapshots.map(s => `<img src="${s}" alt="Product photo">`).join('')}</div>` : ''}
         <h4>Key features</h4>
         <table class="tp-kv">${features.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join('')}</table>
         <h4>Colourway</h4>

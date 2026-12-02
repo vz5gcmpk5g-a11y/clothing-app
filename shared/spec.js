@@ -101,6 +101,7 @@ export function defaultSpec(category = 'tshirt', keep = {}) {
     waistband: d.waistband || 'none',
     graphicText: keep.graphicText || '',
     graphicPlacement: keep.graphicPlacement || 'none',
+    graphics: [],
     sleeveStyle: d.sleeveStyle || 'set-in',
     hemShape: d.hemShape || 'straight',
     pleats: 'none',
@@ -175,10 +176,44 @@ export function normalize(s) {
   if (g !== 'bottom') spec.pleats = 'none';
   if (g === 'bottom' || g === 'skirt') { spec.sleeveStyle = 'set-in'; spec.hemShape = 'straight'; }
   if (g === 'dress' && spec.hemShape === 'curved') spec.hemShape = 'straight';
+
+  // Text elements. Legacy graphicText/graphicPlacement become a positioned element.
+  let gfx = Array.isArray(spec.graphics) ? spec.graphics : [];
+  if (spec.graphicText && spec.graphicPlacement && spec.graphicPlacement !== 'none') gfx = [...gfx, placedGraphic(spec, spec.graphicText, spec.graphicPlacement)];
+  spec.graphicText = ''; spec.graphicPlacement = 'none';
+  const seen = new Set();
+  spec.graphics = gfx.filter(e => e && typeof e.text === 'string' && e.text.trim()).slice(0, 12).map(e => {
+    let id = typeof e.id === 'string' && /^[\w-]{1,24}$/.test(e.id) && !seen.has(e.id) ? e.id : 't' + Math.random().toString(36).slice(2, 8);
+    seen.add(id);
+    return { id, text: e.text.trim().slice(0, 60), view: e.view === 'back' ? 'back' : 'front',
+      x: r1(clamp(Number(e.x) || 0, -90, 90)), y: r1(clamp(Number(e.y) || 0, -5, m.bodyLength - 1)),
+      size: r1(clamp(Number(e.size) || 3, 0.6, 30)), color: /^#[0-9a-f]{6}$/i.test(e.color || '') ? e.color.toLowerCase() : '' };
+  });
   return spec;
 }
 
 export function group(spec) { return CATEGORIES[spec.category].group; }
+
+// A text element at a named placement. Coordinates are cm on the flat garment:
+// x from the centre line (positive = right as you look at it), y down from the top (HPS / waist edge).
+export function placedGraphic(spec, text, placement = 'chest-center') {
+  const m = spec.measurements || {}, g = CATEGORIES[spec.category].group, n = Math.max(1, text.length);
+  const e = { id: 't' + Math.random().toString(36).slice(2, 8), text, view: placement === 'back-center' ? 'back' : 'front', x: 0, y: 20, size: 3, color: '' };
+  if (g === 'top' || g === 'dress') {
+    const left = placement === 'chest-left';
+    e.x = left ? r1(m.chestWidth * 0.22) : 0;
+    e.y = r1(placement === 'back-center' ? m.armholeDepth + 2 : m.armholeDepth - 3 + (spec.closure === 'buttons' ? 2 : 0));
+    e.size = r1(Math.min(left ? 2.2 : 5, (left ? 9 : m.chestWidth * 0.62) / (n * 0.62)));
+  } else if (g === 'bottom') { e.x = r1(m.hipWidth * 0.27); e.y = r1(m.rise + 8); e.size = r1(Math.min(2.4, 19 / n)); }
+  else { e.y = r1(m.bodyLength * 0.45); e.size = r1(Math.min(3.5, m.hipWidth * 0.6 / (n * 0.62))); }
+  return e;
+}
+// Factory-readable position of a text element.
+export function graphicPlacementText(spec, e) {
+  const g = CATEGORIES[spec.category].group;
+  const side = Math.abs(e.x) < 0.5 ? 'centred' : `${Math.abs(e.x)} cm to the ${(e.x > 0) === (e.view === 'front') ? "wearer's left" : "wearer's right"} of centre`;
+  return `${e.view === 'back' ? 'Back' : 'Front'}, ${side}, ${e.y} cm below ${g === 'top' || g === 'dress' ? 'HPS' : 'waist edge'}, letter height ${e.size} cm`;
+}
 
 export function activePoms(spec) {
   const g = group(spec);
@@ -212,7 +247,7 @@ export function billOfMaterials(spec) {
   if (spec.waistband === 'elastic' || spec.waistband === 'drawcord' || spec.hemFinish === 'elastic') rows.push({ item: 'Elastic', spec: '35 mm woven elastic', color: 'White', placement: 'Waistband' });
   if (g === 'bottom' && spec.waistband === 'fitted') rows.push({ item: 'Fly zip', spec: '#4.5 metal closed-end', color: spec.colorTrim, placement: 'Front fly' });
   if (spec.pocket !== 'none' && g !== 'top') rows.push({ item: 'Pocketing', spec: 'Poly/cotton 65/35, 110 gsm', color: 'Match', placement: 'Pocket bags' });
-  if (spec.graphicPlacement !== 'none') rows.push({ item: 'Print', spec: `Screen print${spec.graphicText ? `: "${spec.graphicText}"` : ''}`, color: 'See artwork', placement: spec.graphicPlacement });
+  for (const e of spec.graphics || []) rows.push({ item: 'Print', spec: `Screen print: "${e.text}"`, color: e.color || 'Contrast to body', placement: graphicPlacementText(spec, e) });
   rows.push({ item: 'Main label', spec: 'Woven, 5 x 2 cm', color: 'Black/White', placement: g === 'top' || g === 'dress' ? 'Centre back neck' : 'Centre back waist' });
   rows.push({ item: 'Care label', spec: 'Printed satin', color: 'White', placement: 'Left side seam' });
   rows.push({ item: 'Thread', spec: 'Poly-core 40/2 (seams), 120 tex (topstitch)', color: 'Match main', placement: 'All seams' });
@@ -249,7 +284,7 @@ export function defaultConstruction(spec) {
   if (spec.pocket === 'chest-patch' || spec.pocket === 'patch') notes.push('Patch pockets: double-needle topstitch, bartack top corners.');
   if (spec.hemFinish === 'rib') notes.push('Hem: 1x1 rib band, 6 cm finished.');
   if (spec.hemFinish === 'hemmed') notes.push(knit ? 'Hem: 2.5 cm turn-up, twin-needle coverstitch.' : 'Hem: 1 cm double-turned, single-needle.');
-  if (spec.graphicPlacement !== 'none') notes.push(`Artwork: ${spec.graphicPlacement.replace('-', ' ')}, plastisol screen print, cure at 160°C.`);
+  for (const e of spec.graphics || []) notes.push(`Artwork "${e.text}": ${graphicPlacementText(spec, e)}. Plastisol screen print, cure at 160°C.`);
   return notes;
 }
 
@@ -404,7 +439,7 @@ export function parseRequest(text, current) {
     spec.graphicText = gfx[1];
     spec.graphicPlacement = /back/.test(t) ? 'back-center' : /left/.test(t) ? 'chest-left' : g === 'bottom' ? 'leg-left' : 'chest-center';
     changes.push(`Print "${gfx[1]}" on ${spec.graphicPlacement.replace('-', ' ')}`);
-  } else if (/no (print|logo|graphic)|remove (the )?(print|logo|graphic)/.test(t)) { spec.graphicPlacement = 'none'; spec.graphicText = ''; changes.push('Print removed'); }
+  } else if (/no (print|logo|graphic)|remove (the )?(print|logo|graphic)/.test(t)) { spec.graphicPlacement = 'none'; spec.graphicText = ''; spec.graphics = []; changes.push('Print removed'); }
 
   const name = text.match(/(?:call it|named|name it|called)\s+["“']?([^"”'.,]{2,40})/i);
   if (name) { spec.name = name[1].trim(); changes.push(`Named "${spec.name}"`); }

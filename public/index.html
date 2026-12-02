@@ -26,7 +26,8 @@
       <div class="chat-log" id="log"></div>
       <div class="chips" id="chips"></div>
       <form class="composer" id="composer">
-        <textarea id="input" rows="2" placeholder="Describe your garment, or ask for a change…"></textarea>
+        <textarea id="input" rows="2" placeholder="Describe it or ask for a change…"></textarea>
+        <button type="button" id="micBtn" class="mic" title="Speak instead of typing" aria-label="Speak" hidden>🎤</button>
         <button class="primary" type="submit" id="sendBtn">Send</button>
       </form>
     </aside>
@@ -34,23 +35,37 @@
     <main class="stage">
       <nav class="tabs" role="tablist">
         <button role="tab" data-tab="sketch" class="active">1 · Sketch</button>
-        <button role="tab" data-tab="3d">2 · 3D &amp; photos</button>
+        <button role="tab" data-tab="real">2 · Realistic</button>
         <button role="tab" data-tab="techpack">3 · Tech pack</button>
         <div class="spacer"></div>
         <label class="toggle" data-for="sketch"><input type="checkbox" id="lineArt"> Line art</label>
         <label class="toggle" data-for="sketch"><input type="checkbox" id="showDims" checked> Measurements</label>
-        <span class="hint" data-for="3d">Drag to rotate · scroll to zoom</span>
+        <button class="tool" data-for="sketch" id="addText" title="Add a phrase or word, then drag it where you want it">＋ Add text</button>
+        <span class="hint" data-for="real">Scroll or pinch to zoom · drag to move</span>
       </nav>
-      <section class="view active" id="view-sketch"><div id="sketch" class="sketch"></div></section>
-      <section class="view" id="view-3d"><div id="three" class="three"></div>
+      <section class="view active" id="view-sketch"><div id="sketch" class="sketch"></div>
+        <div class="gfx-bar" id="gfxBar" hidden>
+          <input id="gfxText" type="text" maxlength="60" aria-label="Text">
+          <button id="gfxSmaller" title="Smaller">A−</button><button id="gfxBigger" title="Bigger">A+</button>
+          <input type="color" id="gfxColor" title="Text colour" aria-label="Text colour">
+          <div class="seg" id="gfxView"><button data-v="front">Front</button><button data-v="back">Back</button></div>
+          <button id="gfxDel" title="Delete this text" aria-label="Delete">🗑</button>
+          <button id="gfxDone" class="primary">Done</button>
+        </div>
+      </section>
+      <section class="view" id="view-real">
+        <div class="real-stage" id="stage">
+          <div class="pz" id="pz" hidden><img id="pzImg" alt="Realistic product photo" draggable="false"></div>
+          <div class="model" id="model" hidden></div>
+          <div class="real-empty" id="realEmpty"></div>
+        </div>
         <div class="real-bar" id="realBar">
+          <div class="seg" id="realSeg" hidden></div>
           <button class="primary" id="photoBtn">📷 Realistic photos</button>
-          <button class="ghost" id="meshBtn">🧊 Realistic 3D</button>
-          <div class="seg" id="realSeg" hidden><button data-mode="real" class="on">AI model</button><button data-mode="preview">Quick preview</button></div>
+          <button id="meshBtn">🧊 Realistic 3D</button>
           <span class="real-status" id="realStatus"></span>
         </div>
-        <div class="real-photos" id="realPhotos"></div>
-        <div class="photo-zoom" id="photoZoom" hidden></div>
+        <div class="zoom-ctl" id="zoomCtl" hidden><button id="zOut" aria-label="Zoom out">−</button><span id="zPct">100%</span><button id="zIn" aria-label="Zoom in">+</button><button id="zFit">Fit</button></div>
       </section>
       <section class="view" id="view-techpack"><div id="techpack" class="techpack"></div></section>
       <div class="loading" id="loading"><span></span>Redrawing…</div>

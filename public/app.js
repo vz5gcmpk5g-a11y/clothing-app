@@ -1,6 +1,6 @@
-import { CATEGORIES, ENUMS, POMS, defaultSpec, normalize, group, gradedTable } from '/shared/spec.js';
+import { CATEGORIES, ENUMS, POMS, defaultSpec, normalize, group, gradedTable, placedGraphic } from '/shared/spec.js';
 import { renderFlats } from './sketch.js';
-import { create3D } from './three-view.js';
+import { createModelView } from './model-view.js';
 import { renderTechPack } from './techpack.js';
 
 const $ = s => document.querySelector(s);
@@ -14,8 +14,8 @@ let lib = loadLib();
 let state = lib.designs.find(d => d.id === lib.current) || lib.designs[0];
 let tab = 'sketch';
 let busy = false;
-const three = create3D($('#three'));
-let realEnabled = false, realMode = 'real', polling = false, shownGlb = null;
+let modelView = null;                         // created the first time a 3D model is shown
+let realEnabled = false, realView = 'front', polling = false, shownGlb = null;
 const asset = u => `/api/asset?u=${encodeURIComponent(u)}`;
 const specKey = s => JSON.stringify({ ...s, name: '', styleNumber: '', season: '', constructionNotes: [] });
 const isBusy = r => !!r && !r.error && (r.stage === 'photo' || r.stage === 'mesh');
@@ -66,7 +66,7 @@ function renderChat() {
   const log = $('#log');
   log.innerHTML = '';
   if (!state.messages.length) {
-    log.insertAdjacentHTML('beforeend', `<div class="msg assistant intro"><h3>Describe the garment you have in mind.</h3>I'll draw it from your description, not from images on the internet. Then ask for any change ("sleeves 3 cm shorter") and I'll redraw the same design with the new measurements. When you're happy, check it in 3D and export the tech pack for your manufacturer.</div>`);
+    log.insertAdjacentHTML('beforeend', `<div class="msg assistant intro"><h3>Describe the garment you have in mind.</h3>I'll draw it from your description, not from images on the internet. Then ask for any change ("sleeves 3 cm shorter") and I'll redraw the same design with the new measurements. Add text and drag it into place, make realistic photos, and export the tech pack for your manufacturer.</div>`);
   }
   for (const m of state.messages) {
     const div = document.createElement('div');
@@ -135,7 +135,6 @@ function renderAll(prev) {
     return;
   }
   renderSketch();
-  three.update(s);
   renderReal();
   renderPanel(prev);
   if (tab === 'techpack') renderTechTab();
@@ -144,12 +143,12 @@ function renderAll(prev) {
 function renderSketch() {
   if (!state.spec) return;
   $('#sketch').innerHTML = renderFlats(state.spec, { mode: $('#lineArt').checked ? 'line' : 'color', dims: $('#showDims').checked });
+  wireGraphics();
 }
 
 function snapshots() {
   const r = currentReal();
-  if (r?.photos?.front) return [r.photos.front, r.photos.back].filter(Boolean).map(asset);
-  return [three.snapshot(0.55, 480, 640), three.snapshot(Math.PI + 0.55, 480, 640)];
+  return r?.photos?.front ? [r.photos.front, r.photos.back].filter(Boolean).map(asset) : [];
 }
 
 function renderTechTab() {
@@ -194,11 +193,9 @@ function renderPanel(prev) {
     ${sel('pocket', g === 'top' ? ['none', 'kangaroo', 'chest-patch', 'patch'] : g === 'bottom' ? ['none', 'side-seam', 'patch', 'cargo'] : ['none', 'side-seam'])}
     ${!isTop ? sel('waistband', ['fitted', 'elastic', 'drawcord']) : ''}
     ${sel('hemFinish', g === 'bottom' ? ['hemmed', 'elastic'] : g === 'skirt' || g === 'dress' ? ['hemmed', 'raw'] : ['hemmed', 'rib', 'raw', 'drawcord'])}
-    <div class="field"><label for="f-graphicText">Print text</label><input type="text" id="f-graphicText" data-key="graphicText" value="${(s.graphicText || '').replace(/"/g, '&quot;')}" placeholder="none"></div>
-    ${sel('graphicPlacement', g === 'bottom' ? ['none', 'leg-left'] : ['none', 'chest-left', 'chest-center', 'back-center'])}
     <h3>Measurements · size M · cm</h3>
     ${rows.map(r => `<div class="meas" title="${r.how}"><span class="code">${r.code}</span><label for="m-${r.key}">${r.label}</label><input id="m-${r.key}" data-m="${r.key}" type="number" step="0.5" value="${s.measurements[r.key]}"></div>`).join('')}
-    <p class="unit">Widths are flat (edge to edge). Edit any value and the sketch, 3D and tech pack update.</p>`;
+    <p class="unit">Widths are flat (edge to edge). Edit any value and the sketch and tech pack update.</p>`;
 
   if (prev && prev.category === s.category) {
     for (const r of rows) if (prev.measurements[r.key] !== s.measurements[r.key]) {
@@ -224,7 +221,6 @@ function panelEdit(key, value) {
     if (next.hood) next.neckline = 'none'; else if (next.neckline === 'none') next.neckline = 'crew';
   } else if (key === 'gsm') next.gsm = parseInt(value, 10);
   else next[key] = value;
-  if (key === 'graphicText' && value && next.graphicPlacement === 'none') next.graphicPlacement = group(next) === 'bottom' ? 'leg-left' : 'chest-center';
   const shown = key === 'category' ? CATEGORIES[value].label : key.startsWith('color') ? value.toUpperCase() : value;
   applySpec(next, `${LABELS[key] || cap(key.replace(/([A-Z])/g, ' $1'))}: ${shown} (edited)`);
 }
@@ -238,6 +234,7 @@ function setTab(t) {
   for (const v of document.querySelectorAll('.view')) v.classList.toggle('active', v.id === `view-${t}`);
   for (const el of document.querySelectorAll('[data-for]')) el.classList.toggle('show', el.dataset.for === t);
   if (t === 'techpack') renderTechTab();
+  if (t === 'real') renderReal();
 }
 for (const b of document.querySelectorAll('[role=tab]')) b.onclick = () => setTab(b.dataset.tab);
 $('#lineArt').onchange = renderSketch;
@@ -271,9 +268,6 @@ fetch('/api/status').then(r => r.json()).then(s => {
   el.title = s.engine === 'claude' ? 'Requests are interpreted by Claude' : 'Set ANTHROPIC_API_KEY on the server to let Claude interpret requests. Common requests still work offline.';
 }).catch(() => {});
 
-setTab('sketch');
-renderAll();
-renderChat();
 
 // ---------------------------------------------------------------------------
 // Realistic AI render: sketch -> photo-real product shots -> textured 3D model
@@ -298,6 +292,7 @@ async function startReal(mode) {
   const spec = state.spec;
   const prev = currentReal();
   const reuse = mode === 'mesh' && prev?.photos?.front;
+  if (!reuse) realView = 'front';
   state.real = { key: specKey(spec), id: null, photos: reuse ? prev.photos : {}, glb: null, error: null, stage: reuse ? 'mesh' : 'photo' };
   renderReal();
   try {
@@ -308,7 +303,7 @@ async function startReal(mode) {
     const out = await r.json();
     if (!r.ok) throw new Error(out.error || r.statusText);
     state.real.id = out.id; save();
-    if (mode === 'mesh') realMode = 'real';
+    if (mode === 'mesh') wantModel = true;
     pollReal();
   } catch (e) { state.real.error = e.message; state.real.stage = 'error'; save(); renderReal(); }
 }
@@ -331,37 +326,202 @@ async function pollReal() {
   polling = false; save(); renderReal();
 }
 
+let wantModel = false;
 function renderReal() {
-  const pb = $('#photoBtn'), mb = $('#meshBtn'), st = $('#realStatus'), seg = $('#realSeg'), ph = $('#realPhotos');
-  const r = currentReal();
-  const busyNow = isBusy(r);
+  const pb = $('#photoBtn'), mb = $('#meshBtn'), st = $('#realStatus'), seg = $('#realSeg');
+  const r = currentReal();                                   // render that matches the design as it is now
+  const shown = state.spec && state.real?.photos?.front ? state.real : null;   // may be from an earlier version
+  const stale = !!shown && !r;
+  const busyNow = isBusy(state.real) && !!state.spec;
   pb.hidden = mb.hidden = !state.spec;
   pb.disabled = mb.disabled = !realEnabled || busyNow;
-  pb.textContent = r?.photos?.front ? '↻ New photos' : '📷 Realistic photos';
+  pb.textContent = stale ? '↻ Update photos' : shown ? '↻ New photos' : '📷 Realistic photos';
   mb.textContent = r?.glb ? '↻ New 3D model' : '🧊 Realistic 3D';
   pb.title = realEnabled ? 'Photo-real front and back product shots from your sketch (about 20 s)' : 'Add a FAL_KEY in the Render dashboard to enable realistic renders';
-  mb.title = !realEnabled ? pb.title : r?.photos?.front ? 'Textured 3D model built from the current front photo (about 1 min, photos are reused)' : 'Makes the photos first, then a textured 3D model (about 1-2 min)';
+  mb.title = !realEnabled ? pb.title : r?.photos?.front ? 'A 3D model you can rotate, built from the current front photo (about 1 min, photos are reused)' : 'Makes the photos first, then a 3D model you can rotate (about 1-2 min)';
   const spin = '<span class="spin"></span>';
   st.innerHTML = !state.spec ? '' : !realEnabled ? 'Realistic renders need a FAL_KEY on the server'
-    : busyNow ? (r.stage === 'mesh' ? `${spin}Building the realistic 3D model… about 1–2 min` : `${spin}Rendering photo-real views… about 20 s`)
-    : r?.error ? `Couldn't finish: ${r.error.slice(0, 160)}`
-    : state.real && !r && (state.real.glb || state.real.photos?.front) ? 'Design changed since the last realistic render' : '';
-  ph.innerHTML = r ? ['front', 'back'].filter(v => r.photos?.[v]).map(v => `<img src="${asset(r.photos[v])}" alt="${v} photo" title="${v} - click to enlarge">`).join('') : '';
-  for (const img of ph.querySelectorAll('img')) img.onclick = () => { const z = $('#photoZoom'); z.innerHTML = `<img src="${img.src}">`; z.hidden = false; };
-  seg.hidden = !r?.glb;
-  for (const b of seg.querySelectorAll('button')) b.classList.toggle('on', b.dataset.mode === realMode);
-  const want = r?.glb && realMode === 'real' ? r.glb : null;
-  if (want !== shownGlb || (want && !three.isReal)) {
+    : busyNow ? (state.real.stage === 'mesh' ? `${spin}Building the 3D model… about 1–2 min` : `${spin}Making realistic photos… about 20 s`)
+    : state.real?.error ? `Couldn't finish: ${esc(state.real.error.slice(0, 160))}`
+    : stale ? 'The design has changed since these photos were made' : '';
+
+  const views = shown ? [['front', 'Front'], shown.photos.back && ['back', 'Back'], shown.glb && ['3d', '3D model']].filter(Boolean) : [];
+  if (wantModel && shown?.glb) { realView = '3d'; wantModel = false; }
+  if (!views.some(v => v[0] === realView)) realView = 'front';
+  seg.hidden = views.length < 2;
+  seg.innerHTML = views.map(([k, label]) => `<button data-v="${k}" class="${k === realView ? 'on' : ''}">${label}</button>`).join('');
+  for (const b of seg.querySelectorAll('button')) b.onclick = () => { realView = b.dataset.v; renderReal(); };
+
+  const show3d = !!shown && realView === '3d';
+  $('#pz').hidden = !shown || show3d;
+  $('#model').hidden = !show3d;
+  $('#zoomCtl').hidden = !shown || show3d;
+  $('#realEmpty').hidden = !!shown;
+  if (!shown) $('#realEmpty').innerHTML = !state.spec ? 'Describe a garment first, then come back here for realistic photos.'
+    : busyNow ? `<div class="big-spin"></div>${state.real.stage === 'mesh' ? 'Building the 3D model…' : 'Making realistic photos of your design…'}`
+    : `<h3>See your design as a real garment</h3>Press <b>Realistic photos</b> to turn the sketch into front and back product photos.<br>You can zoom in on the result, and optionally build a 3D model from it.`;
+  if (shown && !show3d) {
+    const src = asset(shown.photos[realView]);
+    if ($('#pzImg').getAttribute('src') !== src) { $('#pzImg').src = src; zoomReset(); }
+  }
+  const want = show3d && tab === 'real' ? shown.glb : null;
+  if (want && want !== shownGlb) {
     shownGlb = want;
-    if (want) three.showGLB(asset(want)).catch(e => { st.textContent = `Couldn't load the 3D model: ${e.message}`; shownGlb = null; three.showParametric(); });
-    else three.showParametric();
+    modelView ||= createModelView($('#model'));
+    modelView.load(asset(want)).catch(e => { st.textContent = `Couldn't load the 3D model: ${e.message}`; shownGlb = null; });
   }
 }
 $('#photoBtn').onclick = () => startReal('photos');
 $('#meshBtn').onclick = () => startReal('mesh');
-$('#photoZoom').onclick = () => { $('#photoZoom').hidden = true; };
-for (const b of document.querySelectorAll('#realSeg button')) b.onclick = () => { realMode = b.dataset.mode; renderReal(); };
-renderReal();
+
+// ---- Photo zoom and pan (wheel, pinch, drag, double-click) ----
+const Z = { s: 1, x: 0, y: 0 };
+function zoomApply() {
+  const box = $('#pz');
+  Z.s = Math.min(8, Math.max(1, Z.s));
+  const mx = (Z.s - 1) * box.clientWidth / 2, my = (Z.s - 1) * box.clientHeight / 2;
+  Z.x = Math.min(mx, Math.max(-mx, Z.x)); Z.y = Math.min(my, Math.max(-my, Z.y));
+  $('#pzImg').style.transform = `translate(${Z.x}px, ${Z.y}px) scale(${Z.s})`;
+  $('#zPct').textContent = `${Math.round(Z.s * 100)}%`;
+  box.classList.toggle('zoomed', Z.s > 1);
+}
+function zoomReset() { Z.s = 1; Z.x = Z.y = 0; zoomApply(); }
+function zoomAt(factor, cx, cy) {            // cx, cy: point relative to the centre of the box
+  const s2 = Math.min(8, Math.max(1, Z.s * factor)), k = s2 / Z.s;
+  Z.x = cx - (cx - Z.x) * k; Z.y = cy - (cy - Z.y) * k; Z.s = s2; zoomApply();
+}
+{
+  const box = $('#pz'), pts = new Map();
+  const rel = e => { const r = box.getBoundingClientRect(); return { x: e.clientX - r.left - r.width / 2, y: e.clientY - r.top - r.height / 2 }; };
+  let pinch = 0;
+  box.addEventListener('wheel', e => { e.preventDefault(); const p = rel(e); zoomAt(Math.exp(-e.deltaY * 0.0022), p.x, p.y); }, { passive: false });
+  box.addEventListener('dblclick', e => { const p = rel(e); if (Z.s > 1.05) zoomReset(); else zoomAt(2.5, p.x, p.y); });
+  box.addEventListener('pointerdown', e => { box.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); pinch = 0; });
+  box.addEventListener('pointermove', e => {
+    const prev = pts.get(e.pointerId); if (!prev) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.size === 1) { Z.x += e.clientX - prev.x; Z.y += e.clientY - prev.y; zoomApply(); }
+    else if (pts.size === 2) {
+      const [a, b] = [...pts.values()], d = Math.hypot(a.x - b.x, a.y - b.y), r = box.getBoundingClientRect();
+      if (pinch) zoomAt(d / pinch, (a.x + b.x) / 2 - r.left - r.width / 2, (a.y + b.y) / 2 - r.top - r.height / 2);
+      pinch = d;
+    }
+  });
+  for (const ev of ['pointerup', 'pointercancel']) box.addEventListener(ev, e => { pts.delete(e.pointerId); pinch = 0; });
+  $('#zIn').onclick = () => zoomAt(1.5, 0, 0);
+  $('#zOut').onclick = () => zoomAt(1 / 1.5, 0, 0);
+  $('#zFit').onclick = zoomReset;
+}
+
+// ---------------------------------------------------------------------------
+// Text elements: add a phrase, drag it anywhere on the sketch, edit it in the bar
+// ---------------------------------------------------------------------------
+let selGid = null;
+const gfxOf = id => state.spec?.graphics?.find(e => e.id === id);
+function updateGraphic(id, patch, note) {
+  const next = structuredClone(state.spec), e = next.graphics.find(x => x.id === id);
+  if (!e) return;
+  Object.assign(e, patch); applySpec(next, note);
+}
+function markSelected() {
+  const root = $('#sketch');
+  root.querySelector('.gfx-sel')?.remove();
+  const el = selGid && root.querySelector(`[data-gid="${selGid}"]`);
+  if (el) {
+    const b = el.getBBox(), r = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+    for (const [k, v] of Object.entries({ x: b.x - 0.8, y: b.y - 0.5, width: b.width + 1.6, height: b.height + 1, class: 'gfx-sel', rx: 0.5 })) r.setAttribute(k, v);
+    el.parentNode.insertBefore(r, el);
+  } else selGid = null;
+  const e = gfxOf(selGid), bar = $('#gfxBar');
+  bar.hidden = !e;
+  if (!e) return;
+  if (document.activeElement !== $('#gfxText')) $('#gfxText').value = e.text;
+  $('#gfxColor').value = e.color || (el.getAttribute('fill').startsWith('#') ? el.getAttribute('fill') : '#151515');
+  for (const b of $('#gfxView').querySelectorAll('button')) b.classList.toggle('on', b.dataset.v === e.view);
+}
+function wireGraphics() {
+  const local = (el, ev) => new DOMPoint(ev.clientX, ev.clientY).matrixTransform(el.getScreenCTM().inverse());
+  for (const el of $('#sketch').querySelectorAll('[data-gid]')) {
+    let drag = null;
+    el.onpointerdown = ev => {
+      ev.preventDefault(); ev.stopPropagation();
+      el.setPointerCapture(ev.pointerId);
+      selGid = el.dataset.gid; markSelected();
+      const p = local(el, ev);
+      drag = { dx: p.x - +el.getAttribute('x'), dy: p.y - +el.getAttribute('y'), moved: false };
+    };
+    el.onpointermove = ev => {
+      if (!drag) return;
+      const p = local(el, ev), x = Math.round((p.x - drag.dx) * 2) / 2, y = Math.round((p.y - drag.dy) * 2) / 2;
+      if (x === +el.getAttribute('x') && y === +el.getAttribute('y')) return;
+      el.setAttribute('x', x); el.setAttribute('y', y); drag.moved = true; markSelected();
+    };
+    el.onpointerup = el.onpointercancel = () => {
+      const d = drag; drag = null;
+      if (d?.moved) updateGraphic(el.dataset.gid, { x: +el.getAttribute('x'), y: +el.getAttribute('y') }, `Moved "${gfxOf(el.dataset.gid)?.text}"`);
+    };
+  }
+  markSelected();
+}
+$('#sketch').addEventListener('pointerdown', e => { if (!e.target.closest?.('[data-gid]') && selGid) { selGid = null; markSelected(); } });
+$('#addText').onclick = () => {
+  if (!state.spec) return alert('Describe a garment first.');
+  const next = structuredClone(state.spec), e = placedGraphic(next, 'YOUR TEXT');
+  if (next.graphics.length) e.y += 6 * next.graphics.filter(x => x.view === 'front').length;   // don't stack on top of the last one
+  next.graphics.push(e); selGid = e.id;
+  applySpec(next, 'Added text');
+  $('#gfxText').focus(); $('#gfxText').select();
+};
+$('#gfxText').oninput = e => { const el = $('#sketch').querySelector(`[data-gid="${selGid}"]`); if (el) { el.textContent = e.target.value || ' '; markSelected(); } };
+$('#gfxText').onchange = e => {
+  const cur = gfxOf(selGid), v = e.target.value.trim();
+  if (!cur || v === cur.text) return;
+  if (!v) return $('#gfxDel').onclick();
+  updateGraphic(selGid, { text: v }, `Text: "${v}"`);
+};
+$('#gfxText').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
+const resizeGfx = k => { const e = gfxOf(selGid); if (e) updateGraphic(selGid, { size: Math.round(e.size * k * 10) / 10 }, `Text size: "${e.text}"`); };
+$('#gfxBigger').onclick = () => resizeGfx(1.15);
+$('#gfxSmaller').onclick = () => resizeGfx(1 / 1.15);
+$('#gfxColor').onchange = e => { const g = gfxOf(selGid); if (g) updateGraphic(selGid, { color: e.target.value }, `Text colour: "${g.text}"`); };
+for (const b of $('#gfxView').querySelectorAll('button')) b.onclick = () => { const g = gfxOf(selGid); if (g && g.view !== b.dataset.v) updateGraphic(selGid, { view: b.dataset.v }, `Moved "${g.text}" to the ${b.dataset.v}`); };
+$('#gfxDel').onclick = () => {
+  const g = gfxOf(selGid); if (!g) return;
+  const next = structuredClone(state.spec); next.graphics = next.graphics.filter(x => x.id !== selGid);
+  selGid = null; applySpec(next, `Removed text "${g.text}"`);
+};
+$('#gfxDone').onclick = () => { selGid = null; markSelected(); };
+
+// ---------------------------------------------------------------------------
+// Voice input: speak instead of typing (browser speech recognition)
+// ---------------------------------------------------------------------------
+{
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition, mic = $('#micBtn'), input = $('#input');
+  if (SR) {
+    mic.hidden = false;
+    let rec = null, base = '';
+    const stop = () => { mic.classList.remove('on'); mic.title = 'Speak instead of typing'; input.placeholder = 'Describe it or ask for a change…'; rec = null; };
+    mic.onclick = () => {
+      if (rec) return rec.stop();
+      rec = new SR();
+      rec.lang = navigator.language || 'en-GB'; rec.interimResults = true; rec.continuous = true;
+      base = input.value.trim();
+      rec.onresult = ev => {
+        let text = '';
+        for (const res of ev.results) text += res[0].transcript;
+        input.value = [base, text.trim()].filter(Boolean).join(' ');
+      };
+      rec.onerror = ev => {
+        if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') alert('Microphone access is blocked. Allow the microphone for this site in your browser, then try again.');
+        else if (ev.error !== 'no-speech' && ev.error !== 'aborted') alert(`Voice input stopped: ${ev.error}`);
+      };
+      rec.onend = () => { stop(); input.focus(); };
+      try { rec.start(); mic.classList.add('on'); mic.title = 'Listening - tap to stop'; input.placeholder = 'Listening… tap the mic to stop'; }
+      catch { stop(); }
+    };
+    $('#composer').addEventListener('submit', () => rec?.stop());
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Design library: several designs, duplicate for variations, combined tech packs
@@ -383,7 +543,7 @@ function openDesign(id) {
   const d = lib.designs.find(x => x.id === id);
   if (!d) return;
   state = d; lib.current = d.id; save();
-  three.resetView(); shownGlb = null;
+  shownGlb = null; selGid = null; realView = 'front';
   renderAll(); renderChat(); renderReal();
   if (state.real?.id && isBusy(state.real)) pollReal();
 }
@@ -455,12 +615,9 @@ function printSelected() {
   if (!list.length) return;
   const html = list.map(d => {
     const r = d.real && d.real.key === specKey(d.spec) ? d.real : null;
-    let shots;
-    if (r?.photos?.front) shots = [r.photos.front, r.photos.back].filter(Boolean).map(asset);
-    else { three.update(d.spec); shots = [three.snapshot(0.55, 480, 640), three.snapshot(Math.PI + 0.55, 480, 640)]; }
+    const shots = r?.photos?.front ? [r.photos.front, r.photos.back].filter(Boolean).map(asset) : [];
     return renderTechPack(d.spec, { revisions: d.revisions.slice(-14), snapshots: shots });
   }).join('');
-  if (state.spec) { three.update(state.spec); shownGlb = null; renderReal(); }
   $('#print').innerHTML = html;
   const title = document.title;
   document.title = list.length === 1 ? `${list[0].spec.styleNumber} ${list[0].spec.name} - Tech pack` : `Tech packs - ${list.length} styles`;
@@ -480,3 +637,8 @@ $('#dsAll').onclick = () => {
 };
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#designs').hidden) closeDesigns(); });
 updateDesignsBtn();
+
+// Everything is declared: draw the open design.
+setTab('sketch');
+renderAll();
+renderChat();

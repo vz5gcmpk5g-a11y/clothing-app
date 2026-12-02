@@ -29,7 +29,7 @@ const SPEC_SCHEMA = obj({
   pocket: en(ENUMS.pocket), hood: { type: 'boolean' }, cuffs: en(ENUMS.cuffs),
   hemFinish: en(ENUMS.hemFinish), waistband: en(ENUMS.waistband),
   sleeveStyle: en(ENUMS.sleeveStyle), hemShape: en(ENUMS.hemShape), pleats: en(ENUMS.pleats), stitchColor: str,
-  graphicText: str, graphicPlacement: en(ENUMS.graphicPlacement),
+  graphics: { type: 'array', items: obj({ id: str, text: str, view: en(['front', 'back']), x: num, y: num, size: num, color: str }) },
   measurements: obj(Object.fromEntries(Object.keys(POMS).map(k => [k, num]))),
   constructionNotes: { type: 'array', items: str },
   extraTrims: { type: 'array', items: obj({ item: str, spec: str, color: str, placement: str }) },
@@ -49,6 +49,7 @@ Rules:
 - For bottoms, bodyLength = rise + inseam - 2 (outseam). For dresses, waistLength is HPS to waist seam.
 - "3 cm shorter" means subtract 3 from the current value. Convert inches to cm. Use realistic industry measurements when the designer is vague ("cropped", "oversized", "midi").
 - colorMain/colorTrim are hex colours like #1f2a44. stitchColor is a hex colour for contrast topstitching, or "" for tonal thread.
+- graphics: printed text elements on the garment (the designer can also drag them in the app, so keep existing ones exactly as they are unless asked to change them). Each has id (keep existing ids; any short new id for a new one), text, view (front/back), x and y in cm on the flat garment (x from the centre line, positive = right as you look at that view; y down from the top edge: HPS for tops and dresses, waist edge for bottoms and skirts), size (letter height in cm) and color (hex, or "" to contrast automatically with the fabric). Typical chest print: x 0, y about armholeDepth - 3, size 3 to 5. Left chest logo: x about chestWidth * 0.22, size about 2. Keep the text inside the garment.
 - constructionNotes: concise factory instructions (seam types, stitch, finishes) for anything specific to this design, especially details the drawing cannot show. extraTrims: trims beyond the obvious (main fabric, rib, zips, buttons, labels and thread are added automatically).
 - reply: one or two friendly sentences to the designer saying what you changed. If the request is ambiguous, make a sensible choice and mention it. changes: short bullet list of changes, e.g. "Sleeve length: 62 -> 59 cm".`;
 

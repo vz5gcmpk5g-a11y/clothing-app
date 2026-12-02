@@ -433,18 +433,7 @@ function drawTop(c, spec, view, codes, dims) {
   }
   if (front) drawTopPockets(c, spec, m, hemBand, bl);
 
-  // ---- Graphic ----
-  if (spec.graphicPlacement !== 'none' && spec.graphicText) {
-    const onBack = spec.graphicPlacement === 'back-center';
-    if (onBack !== front) {
-      const left = spec.graphicPlacement === 'chest-left';
-      const x = left ? m.chestWidth * 0.22 : 0;
-      const y = onBack ? m.armholeDepth + 2 : m.armholeDepth - 3 + (spec.closure === 'buttons' ? 2 : 0);
-      const maxW = left ? 9 : m.chestWidth * 0.62;
-      const size = Math.min(left ? 2.2 : 5, maxW / (spec.graphicText.length * 0.62));
-      c.text(P(x, y), spec.graphicText, { size, fill: c.dark ? '#f5f5f5' : '#151515', weight: 800 });
-    }
-  }
+  drawGraphics(c, spec, view);
 
   // ---- Labels ----
   if (!front && !spec.hood && spec.neckline !== 'collar') {
@@ -729,7 +718,7 @@ function drawBottom(c, spec, view, codes, dims) {
       c.twin(add(a, P(0, -0.5)), add(b2, P(0, -0.5)), -0.45);
     } else c.twin(T(P(gap + 0.3, bl - 2.5)), T(P(gap + m.legOpening - 0.3, bl - 2.5)), -0.5);
   }
-  if (spec.graphicPlacement === 'leg-left' && spec.graphicText && front) c.text(P(outerRise * 0.5, m.rise + 8), spec.graphicText, { size: Math.min(2.4, 12 / spec.graphicText.length * 1.6), fill: c.dark ? '#f5f5f5' : '#151515', weight: 800 });
+  drawGraphics(c, spec, view);
 
   if (dims && front) {
     c.dim(mir(wR), wR, `${codes.waistWidth} ${m.waistWidth}`, -3);
@@ -744,6 +733,15 @@ function drawBottom(c, spec, view, codes, dims) {
 // ---------------------------------------------------------------------------
 // SKIRTS
 // ---------------------------------------------------------------------------
+// Free-positioned text elements (draggable in the app via data-gid).
+function drawGraphics(c, spec, view) {
+  for (const e of spec.graphics || []) {
+    if (e.view !== view) continue;
+    const fill = c.line_ ? c.ink : e.color || (c.dark ? '#f5f5f5' : '#151515');
+    c.out.push(`<text data-gid="${e.id}" class="gfx" x="${f2(e.x)}" y="${f2(e.y)}" font-size="${f2(e.size)}" font-family="Inter, Arial, sans-serif" font-weight="800" fill="${fill}" text-anchor="middle" dominant-baseline="middle">${esc(e.text)}</text>`);
+  }
+}
+
 function drawSkirt(c, spec, view, codes, dims) {
   const m = spec.measurements;
   const front = view === 'front';
@@ -781,6 +779,7 @@ function drawSkirt(c, spec, view, codes, dims) {
     const pts = qpts(P(s * (m.waistWidth / 2 - 6), wb), P(s * (m.waistWidth / 2 - 3.5), hipY - 5), P(s * (m.hipWidth / 2 - 0.3), hipY - 2));
     c.path(poly(pts), { stroke: OUTLINE, w: 0.2 }); c.stitchPts(offset(pts, s * -0.6));
   }
+  drawGraphics(c, spec, view);
   if (dims && front) {
     c.dim(mir(wR), wR, `${codes.waistWidth} ${m.waistWidth}`, -3);
     c.dim(mir(hR), hR, `${codes.hipWidth} ${m.hipWidth}`);

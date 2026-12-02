@@ -84,7 +84,7 @@ export function describe(spec) {
   if (spec.pocket !== 'none') bits.push(`${spec.pocket} pockets`);
   if (spec.hemFinish) bits.push(`${spec.hemFinish} hem finish`);
   if (spec.stitchColor) bits.push(`contrast topstitching in ${spec.stitchColor}`);
-  if (spec.graphicText && spec.graphicPlacement !== 'none') bits.push(`printed text "${spec.graphicText}" at ${spec.graphicPlacement}`);
+  for (const e of spec.graphics || []) bits.push(`printed text "${e.text}" on the ${e.view}, exactly where the sketch shows it`);
   return bits.join('; ');
 }
 
@@ -92,7 +92,7 @@ const photoPrompt = (spec, view) => `Photorealistic high-end e-commerce product 
   `displayed on an invisible ghost mannequin (no person, no hanger), garment centred and fully in frame, ` +
   `plain seamless light grey studio background, soft even studio lighting, realistic fabric texture, natural drape and folds. ` +
   `Reproduce the design in the reference technical flat sketch exactly: same silhouette, proportions, seams, stitching, pockets, trims and exact colours. ` +
-  `Do not add logos, labels, text or details that are not in the sketch. Garment: ${describe(spec)}.`;
+  `Reproduce any printed text exactly as written and positioned in the sketch. Do not add logos, labels, text or details that are not in the sketch. Garment: ${describe(spec)}.`;
 
 function imageInput(model, prompt, img) {
   if (/kontext/.test(model)) return { prompt, image_url: img, output_format: 'png' };
