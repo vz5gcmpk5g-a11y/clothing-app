@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Garment Studio</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="importmap">
+    { "imports": { "three": "/vendor/three/build/three.module.js", "three/addons/": "/vendor/three/examples/jsm/" } }
+  </script>
+</head>
+<body>
+  <div class="app" id="app">
+    <header class="topbar">
+      <div class="brand"><span class="mark"></span>Garment Studio</div>
+      <input id="styleName" class="style-name" aria-label="Style name">
+      <span id="engine" class="badge">…</span>
+      <div class="spacer"></div>
+      <button id="undoBtn" class="ghost" title="Undo last change">Undo</button>
+      <button id="newBtn" class="ghost">New design</button>
+      <button id="pdfBtn" class="primary">Tech pack PDF</button>
+    </header>
+
+    <aside class="chat">
+      <div class="chat-log" id="log"></div>
+      <div class="chips" id="chips"></div>
+      <form class="composer" id="composer">
+        <textarea id="input" rows="2" placeholder="Describe your garment, or ask for a change…"></textarea>
+        <button class="primary" type="submit" id="sendBtn">Send</button>
+      </form>
+    </aside>
+
+    <main class="stage">
+      <nav class="tabs" role="tablist">
+        <button role="tab" data-tab="sketch" class="active">1 · Sketch</button>
+        <button role="tab" data-tab="3d">2 · 3D</button>
+        <button role="tab" data-tab="techpack">3 · Tech pack</button>
+        <div class="spacer"></div>
+        <label class="toggle" data-for="sketch"><input type="checkbox" id="lineArt"> Line art</label>
+        <label class="toggle" data-for="sketch"><input type="checkbox" id="showDims" checked> Measurements</label>
+        <span class="hint" data-for="3d">Drag to rotate · scroll to zoom</span>
+      </nav>
+      <section class="view active" id="view-sketch"><div id="sketch" class="sketch"></div></section>
+      <section class="view" id="view-3d"><div id="three" class="three"></div></section>
+      <section class="view" id="view-techpack"><div id="techpack" class="techpack"></div></section>
+      <div class="loading" id="loading"><span></span>Redrawing…</div>
+    </main>
+
+    <aside class="specpanel" id="specpanel"></aside>
+  </div>
+  <div id="print" class="print-root"></div>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

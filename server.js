@@ -1,0 +1,140 @@
+import http from 'node:http';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import Anthropic from '@anthropic-ai/sdk';
+import { ENUMS, POMS, CATEGORIES, normalize, parseRequest, defaultSpec } from './shared/spec.js';
+
+const ROOT = path.dirname(fileURLToPath(import.meta.url));
+const PORT = Number(process.env.PORT) || 3000;
+const MODEL = process.env.CLAUDE_MODEL || 'claude-opus-5-5';
+const hasKey = !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN);
+const client = hasKey ? new Anthropic() : null;
+
+// ---------------------------------------------------------------------------
+// JSON schema the model must return: a short reply plus the complete new spec.
+// ---------------------------------------------------------------------------
+const str = { type: 'string' };
+const num = { type: 'number' };
+const en = vals => ({ type: 'string', enum: vals });
+const obj = props => ({ type: 'object', properties: props, required: Object.keys(props), additionalProperties: false });
+
+const SPEC_SCHEMA = obj({
+  name: str, styleNumber: str, season: str,
+  category: en(ENUMS.category), fit: en(ENUMS.fit),
+  fabric: str, gsm: num, colorMain: str, colorTrim: str,
+  neckline: en(ENUMS.neckline), sleeve: en(ENUMS.sleeve), closure: en(ENUMS.closure),
+  pocket: en(ENUMS.pocket), hood: { type: 'boolean' }, cuffs: en(ENUMS.cuffs),
+  hemFinish: en(ENUMS.hemFinish), waistband: en(ENUMS.waistband),
+  graphicText: str, graphicPlacement: en(ENUMS.graphicPlacement),
+  measurements: obj(Object.fromEntries(Object.keys(POMS).map(k => [k, num]))),
+  constructionNotes: { type: 'array', items: str },
+  extraTrims: { type: 'array', items: obj({ item: str, spec: str, color: str, placement: str }) },
+});
+const RESPONSE_SCHEMA = obj({ reply: str, changes: { type: 'array', items: str }, spec: SPEC_SCHEMA });
+
+const SYSTEM = `You are a senior apparel technical designer working inside a garment design tool.
+The designer describes a garment in plain language; you maintain its technical specification as JSON.
+The app draws the flat sketch, the 3D model and the tech pack directly from your spec, so the spec IS the design:
+never describe a design element that the spec cannot express - put it in constructionNotes instead.
+
+Rules:
+- Return the COMPLETE updated spec every time. Change only what the designer asked for, plus anything that must change to stay consistent. Keep styleNumber and season unless asked.
+- All measurements are centimetres for base size M. Widths are FLAT measurements (garment laid flat, edge to edge), so chestWidth 52 means a 104 cm chest circumference.
+- Measurement keys and meaning: ${Object.entries(POMS).map(([k, p]) => `${k} = ${p.label} (${p.how})`).join('; ')}.
+- Set measurements that do not apply to the category to 0. Categories: ${Object.entries(CATEGORIES).map(([k, c]) => `${k} (${c.group})`).join(', ')}.
+- For bottoms, bodyLength = rise + inseam - 2 (outseam). For dresses, waistLength is HPS to waist seam.
+- "3 cm shorter" means subtract 3 from the current value. Convert inches to cm. Use realistic industry measurements when the designer is vague ("cropped", "oversized", "midi").
+- colorMain/colorTrim are hex colours like #1f2a44.
+- constructionNotes: concise factory instructions (seam types, stitch, finishes) for anything specific to this design, especially details the drawing cannot show. extraTrims: trims beyond the obvious (main fabric, rib, zips, buttons, labels and thread are added automatically).
+- reply: one or two friendly sentences to the designer saying what you changed. If the request is ambiguous, make a sensible choice and mention it. changes: short bullet list of changes, e.g. "Sleeve length: 62 -> 59 cm".`;
+
+async function designWithClaude(messages, spec) {
+  const convo = messages.slice(-12).map(m => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: String(m.content) }));
+  const last = convo.pop();
+  convo.push({ role: 'user', content: `Current spec:\n${JSON.stringify(spec ?? defaultSpec('tshirt'))}\n\nDesigner request: ${last.content}` });
+  while (convo.length && convo[0].role !== 'user') convo.shift();
+
+  const response = await client.beta.messages.create({
+    model: MODEL,
+    max_tokens: 16000,
+    betas: ['server-side-fallback-2026-07-01'],
+    fallbacks: 'default',
+    output_config: { effort: 'medium', format: { type: 'json_schema', schema: RESPONSE_SCHEMA } },
+    system: SYSTEM,
+    messages: convo,
+  });
+  if (response.stop_reason === 'refusal') throw new Error('The AI declined this request.');
+  if (response.stop_reason === 'max_tokens') throw new Error('The AI response was cut off.');
+  const text = response.content.filter(b => b.type === 'text').map(b => b.text).join('');
+  const out = JSON.parse(text);
+  return { reply: out.reply, changes: out.changes, spec: normalize(out.spec), engine: 'claude' };
+}
+
+function designOffline(messages, spec) {
+  const last = messages[messages.length - 1]?.content || '';
+  const { spec: next, changes, understood } = parseRequest(last, spec);
+  const reply = understood
+    ? `Done - I redrew the ${CATEGORIES[next.category].label.toLowerCase()} with your changes.`
+    : `I couldn't pick out a change in that. Try things like "make the sleeves 3 cm shorter", "add a kangaroo pocket", "oversized fit in olive with cream rib cuffs" or "chest width 56 cm".`;
+  return { reply, changes, spec: next, engine: 'offline' };
+}
+
+// ---------------------------------------------------------------------------
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json', '.png': 'image/png' };
+const STATIC = [
+  ['/shared/', path.join(ROOT, 'shared')],
+  ['/vendor/three/', path.join(ROOT, 'node_modules/three')],
+  ['/', path.join(ROOT, 'public')],
+];
+
+async function serveStatic(req, res) {
+  let url = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+  if (url === '/') url = '/index.html';
+  for (const [prefix, dir] of STATIC) {
+    if (!url.startsWith(prefix)) continue;
+    const file = path.normalize(path.join(dir, url.slice(prefix.length)));
+    if (!file.startsWith(dir)) break;
+    try {
+      const data = await fs.readFile(file);
+      res.writeHead(200, { 'content-type': MIME[path.extname(file)] || 'application/octet-stream', 'cache-control': 'no-cache' });
+      return res.end(data);
+    } catch { /* try next */ }
+  }
+  res.writeHead(404); res.end('Not found');
+}
+
+function readJson(req) {
+  return new Promise((resolve, reject) => {
+    let body = '';
+    req.on('data', c => { body += c; if (body.length > 1e6) req.destroy(); });
+    req.on('end', () => { try { resolve(JSON.parse(body || '{}')); } catch (e) { reject(e); } });
+  });
+}
+
+const send = (res, code, obj) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(obj)); };
+
+http.createServer(async (req, res) => {
+  try {
+    if (req.method === 'GET' && req.url === '/api/status') return send(res, 200, { engine: hasKey ? 'claude' : 'offline', model: hasKey ? MODEL : null });
+    if (req.method === 'POST' && req.url === '/api/design') {
+      const { messages = [], spec = null } = await readJson(req);
+      if (!messages.length) return send(res, 400, { error: 'No message' });
+      if (client) {
+        try { return send(res, 200, await designWithClaude(messages, spec)); }
+        catch (e) {
+          console.error('Claude error, using offline parser:', e.message);
+          const out = designOffline(messages, spec);
+          out.reply = `(AI unavailable: ${e.message}) ` + out.reply;
+          return send(res, 200, out);
+        }
+      }
+      return send(res, 200, designOffline(messages, spec));
+    }
+    if (req.method === 'GET') return serveStatic(req, res);
+    res.writeHead(405); res.end();
+  } catch (e) {
+    console.error(e);
+    send(res, 500, { error: e.message });
+  }
+}).listen(PORT, () => console.log(`Garment Studio on http://localhost:${PORT}  (engine: ${hasKey ? MODEL : 'offline parser'})`));

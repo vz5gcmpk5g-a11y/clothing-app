@@ -1,0 +1,41 @@
+# Garment Studio (prototype)
+
+Describe a garment in plain words. The app:
+
+1. **Sketches it**: draws front and back technical flats from a set of measurements, not from internet images.
+2. **Redraws it on request**: "make the sleeves 3 cm shorter" changes that one measurement and redraws the same design. You can also edit any measurement or detail directly in the right-hand panel.
+3. **Shows it in 3D**: a rotatable 3D model built from the same measurements.
+4. **Exports a tech pack**: a 4-page A4 PDF for the manufacturer (overview, technical flats with measurement callouts and construction notes, graded size chart XS to XXL, bill of materials and revision history).
+
+The sketch, 3D model and tech pack all come from one garment spec (`shared/spec.js`), so they always match.
+
+## Run it
+
+```bash
+npm install
+npm start
+```
+
+Open http://localhost:3000.
+
+### With AI (recommended)
+
+```bash
+ANTHROPIC_API_KEY=sk-ant-... npm start
+```
+
+With a key set, Claude interprets each request and updates the garment spec, so it understands free-form requests and writes construction notes. Without a key the app uses a built-in offline parser that understands common requests (garment types, colours, fit, sleeves, necklines, zips, pockets, prints, and measurement changes like "2 inches longer" or "chest width 56 cm").
+
+Optional: `CLAUDE_MODEL` (default `claude-opus-5-5`), `PORT` (default 3000).
+
+## Supported garments
+
+T-shirt, long-sleeve tee, sweatshirt, hoodie, shirt, jacket, dress, trousers, shorts, skirt.
+
+## Files
+
+- `server.js`: web server and `/api/design` (Claude, with offline fallback)
+- `shared/spec.js`: garment data model, size grading, bill of materials, offline parser
+- `public/sketch.js`: parametric flat sketch (SVG)
+- `public/three-view.js`: 3D model (three.js)
+- `public/techpack.js`: tech pack pages (printed to PDF by the browser)
