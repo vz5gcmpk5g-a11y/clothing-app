@@ -13,6 +13,7 @@ const three = create3D($('#three'));
 let realEnabled = false, realMode = 'real', polling = false, shownGlb = null;
 const asset = u => `/api/asset?u=${encodeURIComponent(u)}`;
 const specKey = s => JSON.stringify({ ...s, name: '', styleNumber: '', season: '', constructionNotes: [] });
+const isBusy = r => !!r && !r.error && (r.stage === 'photo' || r.stage === 'mesh');
 const currentReal = () => state.spec && state.real && state.real.key === specKey(state.spec) ? state.real : null;
 
 
@@ -239,7 +240,7 @@ $('#pdfBtn').onclick = () => {
 };
 
 fetch('/api/status').then(r => r.json()).then(s => {
-  realEnabled = !!s.realistic; renderReal(); if (state.real?.id && !state.real.glb && !state.real.error) pollReal();
+  realEnabled = !!s.realistic; renderReal(); if (state.real?.id && isBusy(state.real)) pollReal();
   const el = $('#engine');
   el.textContent = s.engine === 'claude' ? `AI: ${s.model}` : 'Offline mode (no AI key)';
   el.classList.toggle('ai', s.engine === 'claude');
@@ -268,18 +269,22 @@ async function sketchPng(spec, view) {
   return c.toDataURL('image/png');
 }
 
-async function startReal() {
+async function startReal(mode) {
   if (!state.spec || polling) return;
   const spec = state.spec;
-  state.real = { key: specKey(spec), id: null, photos: {}, glb: null, error: null, stage: 'photo' };
+  const prev = currentReal();
+  const reuse = mode === 'mesh' && prev?.photos?.front;
+  state.real = { key: specKey(spec), id: null, photos: reuse ? prev.photos : {}, glb: null, error: null, stage: reuse ? 'mesh' : 'photo' };
   renderReal();
   try {
-    const [front, back] = await Promise.all([sketchPng(spec, 'front'), sketchPng(spec, 'back')]);
-    const r = await fetch('/api/render', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ spec, front, back }) });
+    const body = { spec, mode };
+    if (reuse) Object.assign(body, { frontUrl: prev.photos.front, photos: prev.photos });
+    else [body.front, body.back] = await Promise.all([sketchPng(spec, 'front'), sketchPng(spec, 'back')]);
+    const r = await fetch('/api/render', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
     const out = await r.json();
     if (!r.ok) throw new Error(out.error || r.statusText);
     state.real.id = out.id; save();
-    realMode = 'real';
+    if (mode === 'mesh') realMode = 'real';
     pollReal();
   } catch (e) { state.real.error = e.message; state.real.stage = 'error'; save(); renderReal(); }
 }
@@ -289,13 +294,13 @@ async function pollReal() {
   polling = true;
   const job = state.real;
   try {
-    while (job === state.real && !job.glb && !job.error) {
+    while (job === state.real && isBusy(job)) {
       const r = await fetch(`/api/render/${job.id}`);
       const out = await r.json();
       if (!r.ok) { job.error = out.error || r.statusText; break; }
       Object.assign(job, { stage: out.stage, photos: out.photos || {}, glb: out.glb, error: out.error });
       save(); renderReal();
-      if (out.stage === 'done' || out.stage === 'error') break;
+      if (!isBusy(job)) break;
       await new Promise(res => setTimeout(res, 3000));
     }
   } catch (e) { job.error = e.message; }
@@ -303,18 +308,20 @@ async function pollReal() {
 }
 
 function renderReal() {
-  const btn = $('#realBtn'), st = $('#realStatus'), seg = $('#realSeg'), ph = $('#realPhotos');
+  const pb = $('#photoBtn'), mb = $('#meshBtn'), st = $('#realStatus'), seg = $('#realSeg'), ph = $('#realPhotos');
   const r = currentReal();
-  const busyNow = r && !r.glb && !r.error;
-  btn.hidden = !state.spec;
-  btn.disabled = !realEnabled || !!busyNow;
-  btn.title = realEnabled ? 'Generate photo-real product shots and a realistic 3D model with AI (about 1-2 minutes)' : 'Add a FAL_KEY in the Render dashboard to enable realistic renders';
-  btn.textContent = r?.glb ? '↻ Regenerate' : '✨ Make it realistic';
+  const busyNow = isBusy(r);
+  pb.hidden = mb.hidden = !state.spec;
+  pb.disabled = mb.disabled = !realEnabled || busyNow;
+  pb.textContent = r?.photos?.front ? '↻ New photos' : '📷 Realistic photos';
+  mb.textContent = r?.glb ? '↻ New 3D model' : '🧊 Realistic 3D';
+  pb.title = realEnabled ? 'Photo-real front and back product shots from your sketch (about 20 s)' : 'Add a FAL_KEY in the Render dashboard to enable realistic renders';
+  mb.title = !realEnabled ? pb.title : r?.photos?.front ? 'Textured 3D model built from the current front photo (about 1 min, photos are reused)' : 'Makes the photos first, then a textured 3D model (about 1-2 min)';
   const spin = '<span class="spin"></span>';
   st.innerHTML = !state.spec ? '' : !realEnabled ? 'Realistic renders need a FAL_KEY on the server'
     : busyNow ? (r.stage === 'mesh' ? `${spin}Building the realistic 3D model… about 1–2 min` : `${spin}Rendering photo-real views… about 20 s`)
     : r?.error ? `Couldn't finish: ${r.error.slice(0, 160)}`
-    : state.real && !r && state.real.glb ? 'Design changed since the last realistic render' : '';
+    : state.real && !r && (state.real.glb || state.real.photos?.front) ? 'Design changed since the last realistic render' : '';
   ph.innerHTML = r ? ['front', 'back'].filter(v => r.photos?.[v]).map(v => `<img src="${asset(r.photos[v])}" alt="${v} photo" title="${v} - click to enlarge">`).join('') : '';
   for (const img of ph.querySelectorAll('img')) img.onclick = () => { const z = $('#photoZoom'); z.innerHTML = `<img src="${img.src}">`; z.hidden = false; };
   seg.hidden = !r?.glb;
@@ -326,7 +333,8 @@ function renderReal() {
     else three.showParametric();
   }
 }
-$('#realBtn').onclick = startReal;
+$('#photoBtn').onclick = () => startReal('photos');
+$('#meshBtn').onclick = () => startReal('mesh');
 $('#photoZoom').onclick = () => { $('#photoZoom').hidden = true; };
 for (const b of document.querySelectorAll('#realSeg button')) b.onclick = () => { realMode = b.dataset.mode; renderReal(); };
 renderReal();

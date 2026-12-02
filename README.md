@@ -30,7 +30,11 @@ Optional: `CLAUDE_MODEL` (default `claude-opus-5-5`), `PORT` (default 3000).
 
 ### Realistic renders (fal.ai)
 
-Set `FAL_KEY` (from fal.ai) to enable **Make it realistic** in the 3D tab. It turns the finished flat sketch into photo-real front and back product shots, then turns the front shot into a textured 3D model you can rotate (about 1–2 minutes). The tech pack then uses the photo-real shots. The quick parametric 3D stays available as a preview.
+Set `FAL_KEY` (from fal.ai) to enable the realistic options in the **3D & photos** tab:
+- **Realistic photos**: photo-real front and back product shots made from the flat sketch (about 20 s, image model only).
+- **Realistic 3D**: a textured 3D model you can rotate, built from the current front photo (about 1 min). It reuses existing photos, so you only pay for the 3D step. With no photos yet, it makes them first.
+
+The tech pack uses the photo-real shots when they match the current design. The quick parametric 3D preview is always available, at no cost.
 
 Models are tried in order, and you can override them with comma-separated lists:
 - `FAL_IMAGE_MODEL`, default `fal-ai/nano-banana-pro/edit,fal-ai/nano-banana/edit,fal-ai/flux-pro/kontext`

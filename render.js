@@ -104,9 +104,12 @@ function meshInput(model, img) {
   return { input_image_url: img, textured_mesh: true };
 }
 
-export function startRender({ spec, front, back }) {
+// mode 'photos': front/back photo-real shots only (stage ends at 'photos').
+// mode 'mesh': 3D model from an existing front photo (frontUrl), or photos first if none.
+export function startRender({ spec, front, back, mode = 'photos', frontUrl = null, photos = {} }) {
   const id = crypto.randomUUID();
-  const job = { id, stage: 'photo', photos: {}, glb: null, error: null, created: Date.now() };
+  const reuse = mode === 'mesh' && frontUrl;
+  const job = { id, stage: reuse ? 'mesh' : 'photo', photos: reuse ? { ...photos, front: frontUrl } : {}, glb: null, error: null, created: Date.now() };
   jobs.set(id, job);
   for (const [k, j] of jobs) if (Date.now() - j.created > 3600e3) jobs.delete(k);
   (async () => {
@@ -118,9 +121,13 @@ export function startRender({ spec, front, back }) {
         job.photos[view] = url;
         return url;
       };
-      const [frontUrl] = await Promise.all([shot('front', front), back ? shot('back', back).catch(e => console.error('back photo:', e.message)) : null]);
+      let src = frontUrl;
+      if (!reuse) {
+        [src] = await Promise.all([shot('front', front), back ? shot('back', back).catch(e => console.error('back photo:', e.message)) : null]);
+        if (mode !== 'mesh') { job.stage = 'photos'; return; }
+      }
       job.stage = 'mesh';
-      const { out } = await firstWorking(MESH_MODELS, model => meshInput(model, frontUrl), { timeout: 420000 });
+      const { out } = await firstWorking(MESH_MODELS, model => meshInput(model, src), { timeout: 420000 });
       job.glb = findUrl(out, isGlb);
       if (!job.glb) throw new Error('No 3D model returned');
       job.stage = 'done';

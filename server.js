@@ -136,9 +136,12 @@ http.createServer(async (req, res) => {
     }
     if (req.method === 'POST' && req.url === '/api/render') {
       if (!hasFal) return send(res, 503, { error: 'Realistic rendering needs a FAL_KEY on the server.' });
-      const { spec, front, back } = await readJson(req, 12e6);
-      if (!spec || !/^data:image\/(png|jpeg);base64,/.test(front || '')) return send(res, 400, { error: 'Missing sketch image' });
-      const job = startRender({ spec: normalize(spec), front, back: /^data:image\//.test(back || '') ? back : null });
+      const { spec, front, back, mode, frontUrl, photos } = await readJson(req, 12e6);
+      const reuse = mode === 'mesh' && allowedAsset(frontUrl);
+      if (!spec || (!reuse && !/^data:image\/(png|jpeg);base64,/.test(front || ''))) return send(res, 400, { error: 'Missing sketch image' });
+      const keep = reuse && photos && allowedAsset(photos.back) ? { back: photos.back } : {};
+      const job = startRender({ spec: normalize(spec), front, back: /^data:image\//.test(back || '') ? back : null,
+        mode: mode === 'mesh' ? 'mesh' : 'photos', frontUrl: reuse ? frontUrl : null, photos: keep });
       return send(res, 200, { id: job.id });
     }
     const jm = req.method === 'GET' && req.url.match(/^\/api\/render\/([\w-]+)$/);

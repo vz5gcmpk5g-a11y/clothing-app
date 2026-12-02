@@ -33,7 +33,7 @@
     <main class="stage">
       <nav class="tabs" role="tablist">
         <button role="tab" data-tab="sketch" class="active">1 · Sketch</button>
-        <button role="tab" data-tab="3d">2 · 3D</button>
+        <button role="tab" data-tab="3d">2 · 3D &amp; photos</button>
         <button role="tab" data-tab="techpack">3 · Tech pack</button>
         <div class="spacer"></div>
         <label class="toggle" data-for="sketch"><input type="checkbox" id="lineArt"> Line art</label>
@@ -43,7 +43,8 @@
       <section class="view active" id="view-sketch"><div id="sketch" class="sketch"></div></section>
       <section class="view" id="view-3d"><div id="three" class="three"></div>
         <div class="real-bar" id="realBar">
-          <button class="primary" id="realBtn">✨ Make it realistic</button>
+          <button class="primary" id="photoBtn">📷 Realistic photos</button>
+          <button class="ghost" id="meshBtn">🧊 Realistic 3D</button>
           <div class="seg" id="realSeg" hidden><button data-mode="real" class="on">AI model</button><button data-mode="preview">Quick preview</button></div>
           <span class="real-status" id="realStatus"></span>
         </div>
