@@ -924,11 +924,13 @@ function drawDetails(c, spec, view) {
         const step = Math.max(3, e.h || 8), cross = e.w > 0 ? Math.max(3, e.w) : 0;
         const sleeve = e.area === 'sleeves';
         const lines = [];
-        for (let v = sleeve ? step : -Math.ceil(60 / step) * step; v < 220; v += step) lines.push(sleeve ? [P(v, -60), P(v, 90)] : [P(-150, v), P(150, v)]);
-        if (cross) for (let v = sleeve ? cross / 2 : -150 + (150 % cross); v < 150; v += cross) lines.push(sleeve ? [P(-20, v), P(220, v)] : [P(v, -80), P(v, 220)]);
+        for (let v = sleeve ? step - Math.ceil(120 / step) * step : -Math.ceil(200 / step) * step; v < 320; v += step) lines.push(sleeve ? [P(v, -200), P(v, 250)] : [P(-300, v), P(300, v)]);
+        if (cross) for (let v = -Math.ceil(300 / cross) * cross + (sleeve ? cross / 2 : 0); v < 300; v += cross) lines.push(sleeve ? [P(-200, v), P(320, v)] : [P(v, -300), P(v, 350)]);
         let sfx = '';
         for (const ln of lines) {
-          const [a, b] = ln.map(pl.T);
+          const ra = (e.rotation || 0) * Math.PI / 180, piv = sleeve ? P(30, 10) : P(0, 40);
+          const rot = p => P(piv.x + (p.x - piv.x) * Math.cos(ra) - (p.y - piv.y) * Math.sin(ra), piv.y + (p.x - piv.x) * Math.sin(ra) + (p.y - piv.y) * Math.cos(ra));
+          const [a, b] = ln.map(p => pl.T(rot(p)));
           if (!c.line_) sfx += `<path d="M ${pt(a)} L ${pt(b)}" stroke="#000" stroke-width="1.6" opacity="0.07"/>`;
           sfx += `<path d="M ${pt(a)} L ${pt(b)}" stroke="${c.dark ? 'rgba(255,255,255,0.6)' : 'rgba(20,20,20,0.75)'}" stroke-width="0.16"/>`;
         }
@@ -949,7 +951,9 @@ function drawDetails(c, spec, view) {
       } else if (e.type === 'line') {
         if (e.points.length < 2) continue;
         const q = e.points.map(pl.T);
-        const seam = e.finish === 'seam' || e.finish === 'none' ? `<path d="${poly(q)}" fill="none" stroke="${OUTLINE}" stroke-width="0.2" stroke-linejoin="round"/>` : '';
+        const piped = e.color && !c.line_;      // a coloured line is piping or binding: drawn as a narrow coloured cord
+        const seam = piped ? `<path d="${poly(q)}" fill="none" stroke="${OUTLINE}" stroke-width="0.75" stroke-linejoin="round" stroke-linecap="round"/><path d="${poly(q)}" fill="none" stroke="${e.color}" stroke-width="0.5" stroke-linejoin="round" stroke-linecap="round"/>`
+          : e.finish === 'seam' || e.finish === 'none' ? `<path d="${poly(q)}" fill="none" stroke="${OUTLINE}" stroke-width="0.2" stroke-linejoin="round"/>` : '';
         const st = e.finish === 'topstitch' ? stitchOf(e, offset(q, -0.6), false) : e.finish === 'twin-needle' || e.finish === 'coverstitch' ? stitchOf(e, offset(q, -0.85), false) : '';
         marks.push(`<g clip-path="${clip}">${seam}${st}</g>`);
       } else if (e.type === 'patch') {
