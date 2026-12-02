@@ -42,6 +42,28 @@ function spline(pts) {
   return d;
 }
 // Quadratic bezier sampled into points (for parallel stitch lines along curves)
+// Points along the same smooth curve that spline() draws.
+function splinePts(pts, per = 8) {
+  const out = [pts[0]];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[i - 1] || pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] || p2;
+    const c1 = P(p1.x + (p2.x - p0.x) / 6, p1.y + (p2.y - p0.y) / 6), c2 = P(p2.x - (p3.x - p1.x) / 6, p2.y - (p3.y - p1.y) / 6);
+    for (let k = 1; k <= per; k++) { const t = k / per, u = 1 - t; out.push(P(u * u * u * p1.x + 3 * u * u * t * c1.x + 3 * u * t * t * c2.x + t * t * t * p2.x, u * u * u * p1.y + 3 * u * u * t * c1.y + 3 * u * t * t * c2.y + t * t * t * p2.y)); }
+  }
+  return out;
+}
+// Closed polygon moved inward by d (for stitching just inside an edge).
+function inset(pts, d) {
+  let area = 0;
+  for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; area += a.x * b.y - b.x * a.y; }
+  const sign = area > 0 ? 1 : -1;
+  return pts.map((p, i) => {
+    const a = pts[(i - 1 + pts.length) % pts.length], b = pts[(i + 1) % pts.length];
+    const n1 = perp(norm(sub(p, a))), n2 = perp(norm(sub(b, p)));
+    const m = norm(add(n1, n2)), k = Math.max(0.35, m.x * n1.x + m.y * n1.y);
+    return add(p, m, sign * d / k);
+  });
+}
 function qpts(a, ctrl, b, n = 16) {
   const out = [];
   for (let i = 0; i <= n; i++) { const t = i / n; out.push(P((1 - t) ** 2 * a.x + 2 * (1 - t) * t * ctrl.x + t * t * b.x, (1 - t) ** 2 * a.y + 2 * (1 - t) * t * ctrl.y + t * t * b.y)); }
@@ -79,7 +101,10 @@ class Canvas {
     this.stW = spec.stitchColor ? 0.17 : 0.13;
     this.metal = '#a9a9a9';
     this.minX = Infinity; this.maxX = -Infinity; this.minY = Infinity; this.maxY = -Infinity;
+    this.geo = { sleeves: [] };          // shapes the free detail layer clips to
   }
+  // Marks where colour panels for an area go: above its base fabric, below its stitching and trims.
+  slot(name) { this.out.push(`<!--slot:${name}-->`); }
   defs() {
     if (this.line_) return '';
     return `<defs><linearGradient id="${this.id}h" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="#000" stop-opacity="0.2"/><stop offset="0.2" stop-color="#000" stop-opacity="0"/><stop offset="0.55" stop-color="#fff" stop-opacity="0.07"/><stop offset="0.82" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity="0.2"/></linearGradient><linearGradient id="${this.id}v" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0.06"/><stop offset="0.7" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity="0.1"/></linearGradient></defs>`;
@@ -202,7 +227,10 @@ function drawTop(c, spec, view, codes, dims) {
       c.track(...pts);
       const cuff = cuffLen;
       const c1 = T(add(e1, d, -cuff)), c2 = T(add(e2, d, -cuff));
-      c.panel(`M ${pt(pts[0])} L ${pt(pts[1])} L ${pt(pts[2])} L ${pt(c2)} L ${pt(T(g2))} Q ${pt(T(uCtl))} ${pt(pts[3])} Z`);
+      const sleevePath = `M ${pt(pts[0])} L ${pt(pts[1])} L ${pt(pts[2])} L ${pt(c2)} L ${pt(T(g2))} Q ${pt(T(uCtl))} ${pt(pts[3])} Z`;
+      c.panel(sleevePath);
+      c.geo.sleeves.push({ s, d: sleevePath, o: T(spR), dir: P(d.x * s, d.y), nrm: P(n.x * s, n.y) });
+      c.slot('sleeve' + s);
       if (cuff && full > m.sleeveOpening + 0.5) for (const t of [0.2, 0.45, 0.7, 0.9]) {   // gathers into the cuff
         const a = lerp(c1, T(g2), t);
         c.fold(`M ${pt(a)} l ${f2(-d.x * s * 2.4)},${f2(-d.y * 2.4)}`, 0.4);
@@ -255,7 +283,9 @@ function drawTop(c, spec, view, codes, dims) {
     const outer = [P(m.neckWidth / 2 + 3, 2.5), P(hw * 0.47, -hh * 0.28), P(hw / 2, -hh * 0.58), P(hw * 0.4, -hh * 0.86), P(hw * 0.2, -hh * 0.985), P(0, -hh)];
     const pts = [...outer, ...outer.slice(0, -1).reverse().map(mir)];
     c.track(...pts);
-    c.panel(`M ${pt(pts[0])}${spline(pts)} Z`);
+    c.geo.hood = `M ${pt(pts[0])}${spline(pts)} Z`;
+    c.panel(c.geo.hood);
+    c.slot('hood');
     if (!front) {
       if (spec.hoodPanels === '2-panel') {
         // two-piece hood: one centre seam, twin-needle
@@ -296,6 +326,8 @@ function drawTop(c, spec, view, codes, dims) {
   b += spec.sleeve === 'none' ? ` Q ${pt(P(-spR.x + 2.5, apR.y - 3))} ${pt(mir(spR))}` : ` L ${pt(mir(spR))}`;
   b += ` L ${pt(mir(hpsR))} ${poly(neckEdge).replace(/^M [^L]*/, '')} Z`;
   c.panel(b);
+  c.geo.body = b; c.geo.edge = splinePts(hemBand ? [apR, wR, bR, P(hR.x, bl - hemBand), hR] : [apR, wR, hR]);
+  c.slot('body');
 
   // ---- Armhole / raglan / dropped-shoulder seams ----
   if (spec.sleeve !== 'none') for (const s of [1, -1]) {
@@ -498,6 +530,8 @@ function drawTop(c, spec, view, codes, dims) {
   }
   if (front) drawTopPockets(c, spec, m, hemBand, bl);
 
+  drawDetails(c, spec, view);
+
   drawGraphics(c, spec, view);
 
   // ---- Labels ----
@@ -683,6 +717,8 @@ function drawBottom(c, spec, view, codes, dims) {
 
   const d = `M ${pt(mir(wR))} L ${pt(wR)}` + spline(outer) + ` L ${pt(hiR)} Q ${pt(P(gap * 0.6 + 0.2, m.rise + (bl - m.rise) * 0.3))} ${pt(P(0, m.rise))} Q ${pt(P(-gap * 0.6 - 0.2, m.rise + (bl - m.rise) * 0.3))} ${pt(mir(hiR))} L ${pt(mir(hoR))}` + spline([...outer].reverse().map(mir)) + ' Z';
   c.panel(d);
+  c.geo.body = d; c.geo.edge = splinePts(outer);
+  c.slot('body');
 
   // outseam topstitch (denim / chinos) and leg drape folds
   for (const s of [1, -1]) {
@@ -797,6 +833,7 @@ function drawBottom(c, spec, view, codes, dims) {
       c.twin(add(a, P(0, -0.5)), add(b2, P(0, -0.5)), -0.45);
     } else c.twin(T(P(gap + 0.3, bl - 2.5)), T(P(gap + m.legOpening - 0.3, bl - 2.5)), -0.5);
   }
+  drawDetails(c, spec, view);
   drawGraphics(c, spec, view);
 
   if (dims && front) {
@@ -813,6 +850,116 @@ function drawBottom(c, spec, view, codes, dims) {
 // SKIRTS
 // ---------------------------------------------------------------------------
 // Free-positioned text elements (draggable in the app via data-gid).
+// ---------------------------------------------------------------------------
+// FREE DETAIL LAYER
+// Panels, bands, stripes, seam lines, patches, zips and hardware placed anywhere
+// on the garment in cm. Colour fills are clipped to the garment piece they sit
+// on and slotted under that piece's stitching and trims.
+// ---------------------------------------------------------------------------
+function drawDetails(c, spec, view) {
+  const list = (spec.details || []).filter(e => e.view === 'both' || e.view === view);
+  if (!list.length) return;
+  const wl = view === 'front' ? 1 : -1;                 // which screen side is the wearer's left
+  const fills = {}, clips = {};
+  const clipFor = (slot, d) => { if (!clips[slot]) clips[slot] = `<clipPath id="${c.id}c${slot.replace('-', 'm')}"><path d="${d}"/></clipPath>`; return `url(#${c.id}c${slot.replace('-', 'm')})`; };
+  const stitchOf = (e, pts, closed) => {
+    if (e.finish === 'none' || e.finish === 'seam') return '';
+    const run = p => `<path d="${poly(p)}${closed ? ' Z' : ''}" fill="none" stroke="${c.st}" stroke-width="${c.stW}" stroke-dasharray="${e.finish === 'coverstitch' ? '0.25 0.3' : '0.6 0.45'}" stroke-linecap="round"/>`;
+    const a = closed ? inset(pts, 0.6) : offset(pts, 0.6);
+    return run(a) + (e.finish === 'twin-needle' || e.finish === 'coverstitch' ? run(closed ? inset(pts, 1.1) : offset(pts, 1.1)) : '');
+  };
+  // where a detail lands: one entry per garment piece it is drawn on
+  const places = e => {
+    const out = [];
+    if (e.area === 'sleeves') {
+      for (const sl of c.geo.sleeves) {
+        if ((e.side === 'left' && sl.s !== wl) || (e.side === 'right' && sl.s !== -wl)) continue;
+        out.push({ slot: 'sleeve' + sl.s, d: sl.d, T: p => add(add(sl.o, sl.dir, p.x), sl.nrm, p.y), rot: Math.atan2(sl.dir.y, sl.dir.x) * 180 / Math.PI, flip: sl.s });
+      }
+    } else {
+      const slot = e.area === 'hood' && c.geo.hood ? 'hood' : 'body', d = slot === 'hood' ? c.geo.hood : c.geo.body;
+      if (!d) return out;
+      if (e.side !== 'right') out.push({ slot, d, T: p => P(p.x * wl, p.y), rot: 0, flip: wl });
+      if (e.side === 'right' || e.side === 'both') out.push({ slot, d, T: p => P(-p.x * wl, p.y), rot: 0, flip: -wl });
+    }
+    return out;
+  };
+  const marks = [];
+  for (const e of list) {
+    const col = c.line_ ? '#ffffff' : e.color || c.trim;
+    for (const pl of places(e)) {
+      const clip = clipFor(pl.slot, pl.d);
+      const fill = s => { (fills[pl.slot] ||= { d: pl.d, clip, parts: [] }).parts.push(s); };
+      if (e.type === 'panel' || e.type === 'band') {
+        let pts = e.points;
+        if (e.type === 'band') {
+          const x0 = e.w > 0 ? e.x : -300, x1 = e.w > 0 ? e.x + e.w : 300, y0 = e.h > 0 ? e.y : -300, y1 = e.h > 0 ? e.y + e.h : 300;
+          pts = [P(x0, y0), P(x1, y0), P(x1, y1), P(x0, y1)];
+        }
+        if (pts.length < 3) continue;
+        const q = pts.map(pl.T);
+        fill(`<path d="${poly(q)} Z" fill="${col}" stroke="${OUTLINE}" stroke-width="0.2" stroke-linejoin="round"/>` + stitchOf(e, q, true));
+      } else if (e.type === 'edge-stripe') {
+        if (e.area === 'sleeves') {
+          const q = [P(-300, e.x), P(300, e.x), P(300, e.x + e.w), P(-300, e.x + e.w)].map(pl.T);
+          fill(`<path d="${poly(q)} Z" fill="${col}" stroke="${OUTLINE}" stroke-width="0.2"/>` + stitchOf(e, q, true));
+        } else if (c.geo.edge) {
+          const E = c.geo.edge.map(p => P(p.x * pl.flip, p.y));
+          const inward = pl.flip > 0 ? 1 : -1;          // offset() moves left of travel; edge runs downward
+          const mid = offset(E, inward * (e.x + e.w / 2)), a = offset(E, inward * e.x), b = offset(E, inward * (e.x + e.w));
+          const ext = p => [add(p[0], sub(p[0], p[1]), 3), ...p, add(p[p.length - 1], sub(p[p.length - 1], p[p.length - 2]), 3)];
+          let sfx = `<path d="${poly(ext(mid))}" fill="none" stroke="${col}" stroke-width="${f2(e.w)}" stroke-linejoin="round"/>`;
+          for (const ln of e.x > 0.3 ? [a, b] : [b]) sfx += `<path d="${poly(ext(ln))}" fill="none" stroke="${OUTLINE}" stroke-width="0.2"/>`;
+          fill(sfx);
+        }
+      } else if (e.type === 'line') {
+        if (e.points.length < 2) continue;
+        const q = e.points.map(pl.T);
+        const seam = e.finish === 'seam' || e.finish === 'none' ? `<path d="${poly(q)}" fill="none" stroke="${OUTLINE}" stroke-width="0.2" stroke-linejoin="round"/>` : '';
+        const st = e.finish === 'topstitch' ? stitchOf(e, offset(q, -0.6), false) : e.finish === 'twin-needle' || e.finish === 'coverstitch' ? stitchOf(e, offset(q, -0.85), false) : '';
+        marks.push(`<g clip-path="${clip}">${seam}${st}</g>`);
+      } else if (e.type === 'patch') {
+        const w = e.w || 6, h = e.h || 6, a = (e.rotation || 0) * Math.PI / 180;
+        const local = e.shape === 'ellipse'
+          ? Array.from({ length: 28 }, (_, i) => P(Math.cos(i / 28 * 2 * Math.PI) * w / 2, Math.sin(i / 28 * 2 * Math.PI) * h / 2))
+          : e.shape === 'rounded'
+            ? (() => { const r = Math.min(w, h) * 0.22, o = []; for (const [cx, cy, a0] of [[w / 2 - r, -h / 2 + r, -90], [w / 2 - r, h / 2 - r, 0], [-w / 2 + r, h / 2 - r, 90], [-w / 2 + r, -h / 2 + r, 180]]) for (let k = 0; k <= 5; k++) { const t = (a0 + k * 18) * Math.PI / 180; o.push(P(cx + Math.cos(t) * r, cy + Math.sin(t) * r)); } return o; })()
+            : [P(-w / 2, -h / 2), P(w / 2, -h / 2), P(w / 2, h / 2), P(-w / 2, h / 2)];
+        const q = local.map(p => pl.T(P(e.x + p.x * Math.cos(a) - p.y * Math.sin(a), e.y + p.x * Math.sin(a) + p.y * Math.cos(a))));
+        const pf = c.line_ ? '#ffffff' : e.color || c.fill;
+        marks.push(`<path d="${poly(q)} Z" fill="${pf}" stroke="${OUTLINE}" stroke-width="0.22" stroke-linejoin="round"/>` + stitchOf(e.finish === 'seam' ? { finish: 'topstitch' } : e, q, true));
+      } else if (e.type === 'zip') {
+        if (e.points.length < 2) continue;
+        const [p0, p1] = [pl.T(e.points[0]), pl.T(e.points[1])];
+        const tape = c.line_ ? '#dddddd' : e.color || shade(c.fill, c.dark ? 0.25 : -0.35);
+        const dv = norm(sub(p1, p0)), nv = perp(dv);
+        marks.push(`<path d="M ${pt(p0)} L ${pt(p1)}" stroke="${OUTLINE}" stroke-width="1.5" stroke-linecap="round"/><path d="M ${pt(p0)} L ${pt(p1)}" stroke="${tape}" stroke-width="1.1" stroke-linecap="round"/><path d="M ${pt(p0)} L ${pt(p1)}" stroke="${c.metal}" stroke-width="0.5" stroke-dasharray="0.22 0.22"/>`
+          + `<path d="M ${pt(add(p0, nv, 0.9))} L ${pt(add(p1, nv, 0.9))} M ${pt(add(p0, nv, -0.9))} L ${pt(add(p1, nv, -0.9))}" fill="none" stroke="${c.st}" stroke-width="${c.stW}" stroke-dasharray="0.6 0.45"/>`
+          + `<path d="M ${pt(add(p0, dv, 0.6))} L ${pt(add(p0, dv, 2.6))}" stroke="#555" stroke-width="1" stroke-linecap="round"/><path d="M ${pt(add(p0, dv, 0.6))} L ${pt(add(p0, dv, 2.6))}" stroke="${c.metal}" stroke-width="0.65" stroke-linecap="round"/>`);
+      } else if (e.type === 'trim') {
+        const n0 = c.out.length;
+        for (const p of e.points.length ? e.points : [P(e.x, e.y)]) {
+          const q = pl.T(p);
+          if (e.shape === 'eyelet') c.eyelet(q, 0.55); else if (e.shape === 'rivet') c.rivet(q);
+          else if (e.shape === 'snap') { c.circle(q, 0.7, { fill: c.metal, w: 0.12 }); c.circle(q, 0.38, { fill: 'none', w: 0.08 }); }
+          else c.button(q, 0.65);
+        }
+        marks.push(...c.out.splice(n0));
+      }
+    }
+  }
+  // colour fills go into their slot, then the piece's shading and outline are redrawn over them
+  c.out = c.out.map(s => {
+    const mm = /^<!--slot:(.+)-->$/.exec(s);
+    if (!mm || !fills[mm[1]]) return s;
+    const f = fills[mm[1]];
+    const shadeOver = c.line_ ? '' : `<path d="${f.d}" fill="url(#${c.id}h)"/><path d="${f.d}" fill="url(#${c.id}v)"/>`;
+    return `<g clip-path="${f.clip}">${f.parts.join('')}</g>${shadeOver}<path d="${f.d}" fill="none" stroke="${OUTLINE}" stroke-width="0.28" stroke-linejoin="round"/>`;
+  });
+  c.out.unshift(`<defs>${Object.values(clips).join('')}</defs>`);
+  c.out.push(...marks);
+}
+
 function drawGraphics(c, spec, view) {
   for (const e of spec.graphics || []) {
     if (e.view !== view) continue;
@@ -830,6 +977,8 @@ function drawSkirt(c, spec, view, codes, dims) {
   const elastic = spec.waistband === 'elastic' || spec.waistband === 'drawcord';
   c.track(wR, mir(wR), hR, heR, mir(heR), P(0, bl + dip));
   c.panel(`M ${pt(mir(wR))} L ${pt(wR)} Q ${pt(P(hR.x + 0.3, hipY * 0.5))} ${pt(hR)} L ${pt(heR)} Q ${pt(P(0, bl + dip * 2))} ${pt(mir(heR))} L ${pt(mir(hR))} Q ${pt(P(-hR.x - 0.3, hipY * 0.5))} ${pt(mir(wR))} Z`);
+  c.geo.body = c.out[c.out.length - (c.line_ ? 1 : 3)].match(/d="([^"]*)"/)[1]; c.geo.edge = [...qpts(wR, P(hR.x + 0.3, hipY * 0.5), hR, 8), heR];
+  c.slot('body');
   const wbR = P(m.waistWidth / 2 + 0.2, wb);
   c.path(`M ${pt(mir(wR))} L ${pt(wR)} L ${pt(wbR)} L ${pt(mir(wbR))} Z`, { fill: c.trim, w: 0.24 });
   if (elastic) {
@@ -858,6 +1007,7 @@ function drawSkirt(c, spec, view, codes, dims) {
     const pts = qpts(P(s * (m.waistWidth / 2 - 6), wb), P(s * (m.waistWidth / 2 - 3.5), hipY - 5), P(s * (m.hipWidth / 2 - 0.3), hipY - 2));
     c.path(poly(pts), { stroke: OUTLINE, w: 0.2 }); c.stitchPts(offset(pts, s * -0.6));
   }
+  drawDetails(c, spec, view);
   drawGraphics(c, spec, view);
   if (dims && front) {
     c.dim(mir(wR), wR, `${codes.waistWidth} ${m.waistWidth}`, -3);

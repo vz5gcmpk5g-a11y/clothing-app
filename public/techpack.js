@@ -1,4 +1,4 @@
-import { CATEGORIES, SIZES, BASE_SIZE, gradedTable, billOfMaterials, defaultConstruction, graphicPlacementText, HOOD_STYLES } from '/shared/spec.js';
+import { CATEGORIES, SIZES, BASE_SIZE, gradedTable, billOfMaterials, defaultConstruction, graphicPlacementText, HOOD_STYLES, detailPlacementText } from '/shared/spec.js';
 import { renderFlats } from './sketch.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -34,6 +34,7 @@ export function renderTechPack(spec, { revisions = [], snapshots = [] } = {}) {
     spec.sleeve !== 'none' && ['Sleeve', cap(spec.sleeve)], spec.cuffs !== 'none' && ['Cuffs', cap(spec.cuffs)],
     spec.closure !== 'none' && ['Closure', cap(spec.closure)], spec.pocket !== 'none' && ['Pockets', cap(spec.pocket)],
     spec.waistband !== 'none' && ['Waistband', cap(spec.waistband)], ['Hem', cap(spec.hemFinish)],
+    ...(spec.details || []).map(e => ['Detail', `${e.name} - ${detailPlacementText(spec, e)}`]),
     ...(spec.graphics || []).map(e => ['Artwork', `"${e.text}" - ${graphicPlacementText(spec, e)}`]),
   ].filter(Boolean);
 

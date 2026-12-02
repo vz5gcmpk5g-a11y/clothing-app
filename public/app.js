@@ -194,6 +194,7 @@ function renderPanel(prev) {
     ${sel('pocket', g === 'top' ? ['none', 'kangaroo', 'chest-patch', 'patch'] : g === 'bottom' ? ['none', 'side-seam', 'patch', 'cargo'] : ['none', 'side-seam'])}
     ${!isTop ? sel('waistband', ['fitted', 'elastic', 'drawcord']) : ''}
     ${sel('hemFinish', g === 'bottom' ? ['hemmed', 'elastic'] : g === 'skirt' || g === 'dress' ? ['hemmed', 'raw'] : ['hemmed', 'rib', 'raw', 'drawcord'])}
+    ${(s.details || []).length ? `<h3>Custom details</h3>${s.details.map(e => `<div class="field detail-row"><label title="${e.type}, ${e.view === 'both' ? 'front and back' : e.view}">${e.name.replace(/[<>&"]/g, '')}</label><span class="detail-ctl">${['trim', 'line'].includes(e.type) ? '' : `<input type="color" data-dcol="${e.id}" value="${e.color || (e.type === 'patch' ? s.colorMain : s.colorTrim)}" aria-label="Colour of ${e.name.replace(/[<>&"]/g, '')}">`}<button type="button" class="detail-del" data-ddel="${e.id}" aria-label="Remove ${e.name.replace(/[<>&"]/g, '')}">✕</button></span></div>`).join('')}` : ''}
     <h3>Measurements · size M · cm</h3>
     ${rows.map(r => `<div class="meas" title="${r.how}"><span class="code">${r.code}</span><label for="m-${r.key}">${r.label}</label><input id="m-${r.key}" data-m="${r.key}" type="number" step="0.5" value="${s.measurements[r.key]}"></div>`).join('')}
     <p class="unit">Widths are flat (edge to edge). Edit any value and the sketch and tech pack update.</p>`;
@@ -204,6 +205,16 @@ function renderPanel(prev) {
     }
   }
   for (const el of $('#specpanel').querySelectorAll('[data-key]')) el.onchange = () => panelEdit(el.dataset.key, el.value);
+  for (const el of $('#specpanel').querySelectorAll('[data-dcol]')) el.onchange = () => {
+    const next = structuredClone(state.spec), e = next.details.find(x => x.id === el.dataset.dcol);
+    if (!e) return; e.color = el.value;
+    applySpec(next, `${e.name}: colour ${el.value.toUpperCase()} (edited)`);
+  };
+  for (const el of $('#specpanel').querySelectorAll('[data-ddel]')) el.onclick = () => {
+    const next = structuredClone(state.spec), e = next.details.find(x => x.id === el.dataset.ddel);
+    if (!e) return; next.details = next.details.filter(x => x !== e);
+    applySpec(next, `${e.name} removed (edited)`);
+  };
   for (const el of $('#specpanel').querySelectorAll('[data-m]')) el.onchange = () => {
     const k = el.dataset.m, before = state.spec.measurements[k], v = parseFloat(el.value);
     if (!isFinite(v)) return;

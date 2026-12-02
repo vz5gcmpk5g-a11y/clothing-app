@@ -30,6 +30,12 @@ export const ENUMS = {
   hemShape: ['straight', 'curved', 'split'],
   pleats: ['none', 'single', 'double'],
   hoodStyle: ['drawcord', 'plain', 'crossover', 'scuba'],
+  detailType: ['panel', 'band', 'edge-stripe', 'line', 'patch', 'zip', 'trim'],
+  detailView: ['front', 'back', 'both'],
+  detailArea: ['body', 'sleeves', 'hood'],
+  detailSide: ['both', 'center', 'left', 'right'],
+  detailFinish: ['seam', 'topstitch', 'twin-needle', 'coverstitch', 'none'],
+  detailShape: ['rect', 'rounded', 'ellipse', 'button', 'snap', 'eyelet', 'rivet'],
   hoodPanels: ['3-panel', '2-panel'],
 };
 export const HOOD_STYLES = {
@@ -110,6 +116,7 @@ export function defaultSpec(category = 'tshirt', keep = {}) {
     graphicText: keep.graphicText || '',
     graphicPlacement: keep.graphicPlacement || 'none',
     graphics: [],
+    details: [],
     sleeveStyle: d.sleeveStyle || 'set-in',
     hemShape: d.hemShape || 'straight',
     pleats: 'none',
@@ -186,6 +193,26 @@ export function normalize(s) {
   if (g !== 'bottom') spec.pleats = 'none';
   if (g === 'bottom' || g === 'skirt') { spec.sleeveStyle = 'set-in'; spec.hemShape = 'straight'; }
   if (g === 'dress' && spec.hemShape === 'curved') spec.hemShape = 'straight';
+
+  // Free details: panels, bands, stripes, lines, patches, zips and hardware.
+  const dseen = new Set();
+  const num = (v, lo, hi, d = 0) => clamp(Number.isFinite(Number(v)) ? Number(v) : d, lo, hi);
+  spec.details = (Array.isArray(spec.details) ? spec.details : []).filter(e => e && ENUMS.detailType.includes(e.type)).slice(0, 30).map(e => {
+    let id = typeof e.id === 'string' && /^[\w-]{1,24}$/.test(e.id) && !dseen.has(e.id) ? e.id : 'd' + Math.random().toString(36).slice(2, 8);
+    dseen.add(id);
+    const pick = (k, list) => list.includes(e[k]) ? e[k] : list[0];
+    let area = pick('area', ENUMS.detailArea);
+    if (g !== 'top' && g !== 'dress') area = 'body';
+    if (area === 'hood' && !spec.hood) area = 'body';
+    return {
+      id, type: e.type, name: String(e.name || e.type).slice(0, 60),
+      view: pick('view', ENUMS.detailView), area, side: pick('side', ENUMS.detailSide),
+      points: (Array.isArray(e.points) ? e.points : []).slice(0, 24).map(p => ({ x: r1(num(p?.x, -300, 300)), y: r1(num(p?.y, -300, 300)) })),
+      x: r1(num(e.x, -300, 300)), y: r1(num(e.y, -300, 300)), w: r1(num(e.w, 0, 300)), h: r1(num(e.h, 0, 300)), rotation: r1(num(e.rotation, -180, 180)),
+      color: /^#[0-9a-f]{6}$/i.test(e.color || '') ? e.color.toLowerCase() : '',
+      finish: pick('finish', ENUMS.detailFinish), shape: pick('shape', ENUMS.detailShape),
+    };
+  }).filter(e => e.type === 'panel' ? e.points.length >= 3 : e.type === 'line' || e.type === 'zip' ? e.points.length >= 2 : e.type === 'edge-stripe' ? e.w > 0 : true);
 
   // Text elements. Legacy graphicText/graphicPlacement become a positioned element.
   let gfx = Array.isArray(spec.graphics) ? spec.graphics : [];
@@ -287,6 +314,26 @@ export function graphicPlacementText(spec, e) {
   return `${e.view === 'back' ? 'Back' : 'Front'}, ${side}, ${e.y} cm below ${g === 'top' || g === 'dress' ? 'HPS' : 'waist edge'}, letter height ${e.size} cm`;
 }
 
+const cap1 = s => s[0].toUpperCase() + s.slice(1);
+// Where a free detail sits, in words a factory can follow.
+export function detailPlacementText(spec, e) {
+  const top = group(spec) === 'top' || group(spec) === 'dress';
+  const views = e.view === 'both' ? 'front and back' : e.view;
+  const where = e.area === 'sleeves' ? `${e.side === 'left' ? 'left sleeve' : e.side === 'right' ? 'right sleeve' : 'both sleeves'}` : e.area === 'hood' ? 'hood' : `${e.side === 'both' ? 'both sides' : e.side === 'left' ? "wearer's left" : e.side === 'right' ? "wearer's right" : 'centred as drawn'}`;
+  const ref = e.area === 'sleeves' ? 'shoulder point' : top ? 'HPS' : 'waist edge';
+  const ys = e.points.map(p => p.y), xs = e.points.map(p => p.x);
+  let pos = '';
+  if (e.type === 'band') pos = e.area === 'sleeves'
+    ? [e.w > 0 && `from ${e.x} to ${r1(e.x + e.w)} cm below the shoulder point`, e.h > 0 && `${e.h} cm wide, ${e.y} cm in from the top edge`].filter(Boolean).join(', ') || 'full sleeve'
+    : [e.h > 0 && `from ${e.y} to ${r1(e.y + e.h)} cm below ${ref}`, e.w > 0 && `from ${e.x} to ${r1(e.x + e.w)} cm from centre`].filter(Boolean).join(', ') || 'full piece';
+  else if (e.type === 'edge-stripe') pos = `${e.w} cm wide, ${e.x > 0 ? e.x + ' cm in from' : 'along'} the ${e.area === 'sleeves' ? 'top edge of the sleeve' : top ? 'side seam' : 'outseam'}, full length`;
+  else if (e.type === 'patch') pos = `${e.w} x ${e.h} cm, centre ${Math.abs(e.x)} cm ${e.area === 'sleeves' ? 'below the ' + ref : 'from centre'} and ${e.y} cm ${e.area === 'sleeves' ? 'in from the top edge' : 'below ' + ref}`;
+  else if (ys.length) pos = e.area === 'sleeves'
+    ? `${Math.min(...xs)} to ${Math.max(...xs)} cm below the shoulder point`
+    : `${Math.min(...ys)} to ${Math.max(...ys)} cm below ${ref}, ${Math.min(...xs.map(Math.abs))} to ${Math.max(...xs.map(Math.abs))} cm from centre`;
+  return `${cap1(views)}, ${where}, ${pos}; see sketch`.replace(', ;', ';');
+}
+
 export function activePoms(spec) {
   const g = group(spec);
   return Object.entries(POMS).filter(([k, p]) => p.groups.includes(g) && spec.measurements[k] > 0).map(([k]) => k);
@@ -320,6 +367,14 @@ export function billOfMaterials(spec) {
   if (spec.waistband === 'elastic' || spec.waistband === 'drawcord' || spec.hemFinish === 'elastic') rows.push({ item: 'Elastic', spec: '35 mm woven elastic', color: 'White', placement: 'Waistband' });
   if (g === 'bottom' && spec.waistband === 'fitted') rows.push({ item: 'Fly zip', spec: '#4.5 metal closed-end', color: spec.colorTrim, placement: 'Front fly' });
   if (spec.pocket !== 'none' && g !== 'top') rows.push({ item: 'Pocketing', spec: 'Poly/cotton 65/35, 110 gsm', color: 'Match', placement: 'Pocket bags' });
+  const contrast = new Map();
+  for (const e of spec.details || []) {
+    if (['panel', 'band', 'edge-stripe'].includes(e.type) && e.color && e.color !== spec.colorMain) contrast.set(e.color, [...(contrast.get(e.color) || []), e.name]);
+    if (e.type === 'patch') rows.push({ item: 'Patch', spec: `${e.name}, ${e.w} x ${e.h} cm, ${e.shape === 'ellipse' ? 'oval' : e.shape === 'rounded' ? 'rounded corners' : 'square corners'}`, color: e.color || spec.colorMain, placement: detailPlacementText(spec, e) });
+    if (e.type === 'zip') rows.push({ item: 'Zip', spec: `${e.name}, #3 coil closed-end, ${Math.round(Math.hypot(e.points[1].x - e.points[0].x, e.points[1].y - e.points[0].y))} cm`, color: e.color || 'Match main', placement: detailPlacementText(spec, e) });
+    if (e.type === 'trim') rows.push({ item: cap1(e.shape === 'rect' || e.shape === 'rounded' || e.shape === 'ellipse' ? 'button' : e.shape), spec: `${e.name}, ${Math.max(1, e.points.length) * (e.side === 'both' ? 2 : 1)} pcs`, color: e.color || spec.colorTrim, placement: detailPlacementText(spec, e) });
+  }
+  for (const [color, names] of contrast) rows.push({ item: 'Contrast fabric', spec: `${spec.fabric}, ${spec.gsm} gsm`, color, placement: [...new Set(names)].join(', ') });
   for (const e of spec.graphics || []) rows.push({ item: 'Print', spec: `Screen print: "${e.text}"`, color: e.color || 'Contrast to body', placement: graphicPlacementText(spec, e) });
   rows.push({ item: 'Main label', spec: 'Woven, 5 x 2 cm', color: 'Black/White', placement: g === 'top' || g === 'dress' ? 'Centre back neck' : 'Centre back waist' });
   rows.push({ item: 'Care label', spec: 'Printed satin', color: 'White', placement: 'Left side seam' });
@@ -357,6 +412,7 @@ export function defaultConstruction(spec) {
   if (spec.pocket === 'chest-patch' || spec.pocket === 'patch') notes.push('Patch pockets: double-needle topstitch, bartack top corners.');
   if (spec.hemFinish === 'rib') notes.push('Hem: 1x1 rib band, 6 cm finished.');
   if (spec.hemFinish === 'hemmed') notes.push(knit ? 'Hem: 2.5 cm turn-up, twin-needle coverstitch.' : 'Hem: 1 cm double-turned, single-needle.');
+  for (const e of spec.details || []) notes.push(`${e.name}: ${detailPlacementText(spec, e)}${e.finish !== 'none' && e.type !== 'trim' && e.type !== 'zip' ? `. ${{ seam: 'Joined with 4-thread overlock, pressed flat', topstitch: 'Single-needle topstitch 6 mm from edge', 'twin-needle': 'Twin-needle topstitch', coverstitch: 'Coverstitched flat' }[e.finish]}` : ''}.`);
   for (const e of spec.graphics || []) notes.push(`Artwork "${e.text}": ${graphicPlacementText(spec, e)}. Plastisol screen print, cure at 160°C.`);
   return notes;
 }
@@ -433,11 +489,33 @@ export function parseRequest(text, current) {
     m = spec.measurements;
   }
 
+  {
+    const colorNames2 = Object.keys(COLORS).sort((a, b) => b.length - a.length).join('|');
+    const colOf = re => { const mm = t.match(new RegExp(`(${colorNames2})\\s+(?:contrast\\s+)?${re}`)); return mm ? COLORS[mm[1]] : (spec.colorTrim !== spec.colorMain ? spec.colorTrim : lum2(spec.colorMain) > 0.5 ? '#151515' : '#f2efe8'); };
+    const addDetail = (d, msg) => { spec.details = [...(spec.details || []).filter(x => x.name !== d.name), { id: 'd' + Math.random().toString(36).slice(2, 8), view: 'both', area: 'body', side: 'both', points: [], x: 0, y: 0, w: 0, h: 0, rotation: 0, color: '', finish: 'topstitch', shape: 'rect', ...d }]; changes.push(msg); };
+    const top = g === 'top' || g === 'dress';
+    if (/(remove|no|without) (all )?(the )?details/.test(t)) { spec.details = []; changes.push('Details removed'); }
+    if (top && spec.sleeve !== 'none' && /stripes? (down|on|along) (the |each )?(sleeves?|arms?)|sleeve stripes?/.test(t)) {
+      const two = /(two|2|double|twin) /.test(t), col = colOf('(?:double |twin |two )?(?:sleeve )?stripes?');
+      addDetail({ type: 'edge-stripe', name: 'Sleeve stripe', area: 'sleeves', x: 1.5, w: two ? 1.2 : 2.5, color: col, finish: 'coverstitch' }, 'Stripe down each sleeve');
+      if (two) addDetail({ type: 'edge-stripe', name: 'Sleeve stripe 2', area: 'sleeves', x: 3.7, w: 1.2, color: col, finish: 'coverstitch' }, 'Second sleeve stripe');
+    }
+    if (/side stripes?|stripes? (down|on|along) (the |each )?(sides?|legs?|outseams?)/.test(t)) addDetail({ type: 'edge-stripe', name: 'Side stripe', x: top ? 1 : 0.8, w: 3, color: colOf('(?:side )?stripes?'), finish: 'coverstitch' }, 'Side stripes');
+    if (top && /chest (stripe|band)|stripe across the chest/.test(t)) addDetail({ type: 'band', name: 'Chest band', side: 'center', y: m.armholeDepth - 5, h: 7, color: colOf('chest (?:stripe|band)') }, 'Chest band');
+    if (top && /contrast yoke|colou?r[- ]?block(ed)? (yoke|top|shoulders?)|\byoke\b/.test(t)) {
+      const col = colOf('(?:contrast )?(?:yoke|colou?r[- ]?block)');
+      addDetail({ type: 'band', name: 'Contrast yoke', side: 'center', y: -100, h: 100 + r1(m.armholeDepth * 0.6), color: col, finish: 'twin-needle' }, 'Contrast yoke');
+    }
+    if (top && spec.sleeve !== 'none' && /contrast sleeves?|colou?r[- ]?block(ed)? sleeves?/.test(t)) addDetail({ type: 'band', name: 'Contrast sleeves', area: 'sleeves', color: colOf('(?:contrast )?sleeves?'), finish: 'seam' }, 'Contrast sleeves');
+    if (top && spec.sleeve !== 'none' && /elbow patch/.test(t)) addDetail({ type: 'patch', name: 'Elbow patch', view: 'back', area: 'sleeves', x: r1(m.sleeveLength * 0.58), y: r1(Math.max(5, m.armholeDepth * 0.28)), w: 13, h: 8.5, shape: 'ellipse', color: colOf('elbow patch') }, 'Elbow patches');
+    if (!top && /knee (panel|patch)/.test(t)) addDetail({ type: 'band', name: 'Knee panel', view: 'front', side: 'center', y: r1(m.rise + (m.bodyLength - m.rise) * 0.3), h: 20, color: colOf('knee (?:panel|patch)'), finish: 'twin-needle' }, 'Knee panels');
+  }
+
   if (g === 'top' || g === 'dress') {
     if (/sleeveless|tank|no sleeves|vest top/.test(t)) set('sleeve', 'none', 'Sleeveless');
     else if (/long[- ]sleeve|long sleeves/.test(t)) { set('sleeve', 'long', 'Long sleeves'); if (m.sleeveLength < 50) m.sleeveLength = 62; if (m.sleeveOpening > 13 && spec.cuffs === 'rib') m.sleeveOpening = 9; }
     else if (/3\/4|three[- ]quarter/.test(t)) { set('sleeve', 'three-quarter', '3/4 sleeves'); m.sleeveLength = 46; }
-    else if (/elbow/.test(t)) { set('sleeve', 'elbow', 'Elbow-length sleeves'); m.sleeveLength = 32; }
+    else if (/elbow[- ](length|sleeve)/.test(t)) { set('sleeve', 'elbow', 'Elbow-length sleeves'); m.sleeveLength = 32; }
     else if (/short[- ]sleeve|short sleeves/.test(t)) { set('sleeve', 'short', 'Short sleeves'); m.sleeveLength = 21; m.sleeveOpening = Math.max(m.sleeveOpening, 16); }
 
     if (/v[- ]neck/.test(t)) set('neckline', 'v-neck', 'V-neck');

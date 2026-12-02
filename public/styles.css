@@ -210,3 +210,10 @@ input, select, textarea { font: inherit; color: inherit; }
 .mic.on { background: #d93a2b; border-color: #d93a2b; animation: micpulse 1.2s ease-in-out infinite; }
 @keyframes micpulse { 50% { box-shadow: 0 0 0 6px rgba(217,58,43,.2); } }
 @media (max-width: 700px) { .gfx-bar input[type=text] { width: 130px; } }
+
+/* Custom details list in the spec panel */
+.detail-row label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.detail-ctl { display: flex; gap: 6px; align-items: center; justify-content: flex-end; }
+.detail-ctl input[type=color] { width: 44px; flex: none; }
+.detail-del { border: 1px solid var(--line, #ddd); background: #fff; border-radius: 6px; width: 28px; height: 28px; cursor: pointer; color: #666; flex: none; }
+.detail-del:hover { color: #c0392b; border-color: #c0392b; }

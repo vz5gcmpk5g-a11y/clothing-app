@@ -84,6 +84,7 @@ export function describe(spec) {
   if (spec.pocket !== 'none') bits.push(`${spec.pocket} pockets`);
   if (spec.hemFinish) bits.push(`${spec.hemFinish} hem finish`);
   if (spec.stitchColor) bits.push(`contrast topstitching in ${spec.stitchColor}`);
+  for (const e of spec.details || []) bits.push(`${e.name}${e.color ? ` in ${e.color}` : ''} (${e.view === 'both' ? 'front and back' : e.view + ' only'}), exactly as the sketch shows it`);
   for (const e of spec.graphics || []) bits.push(`printed text "${e.text}" on the ${e.view}, exactly where the sketch shows it`);
   return bits.join('; ');
 }
