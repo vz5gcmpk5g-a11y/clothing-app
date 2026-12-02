@@ -207,7 +207,7 @@ export function normalize(s) {
     return {
       id, type: e.type, name: String(e.name || e.type).slice(0, 60),
       view: pick('view', ENUMS.detailView), area, side: pick('side', ENUMS.detailSide),
-      points: (Array.isArray(e.points) ? e.points : []).slice(0, 24).map(p => ({ x: r1(num(p?.x, -300, 300)), y: r1(num(p?.y, -300, 300)) })),
+      points: toPoints(e.points).slice(0, 24).map(p => ({ x: r1(num(p?.x, -300, 300)), y: r1(num(p?.y, -300, 300)) })),
       x: r1(num(e.x, -300, 300)), y: r1(num(e.y, -300, 300)), w: r1(num(e.w, 0, 300)), h: r1(num(e.h, 0, 300)), rotation: r1(num(e.rotation, -180, 180)),
       color: /^#[0-9a-f]{6}$/i.test(e.color || '') ? e.color.toLowerCase() : '',
       finish: pick('finish', ENUMS.detailFinish), shape: pick('shape', ENUMS.detailShape),
@@ -315,6 +315,12 @@ export function graphicPlacementText(spec, e) {
 }
 
 const cap1 = s => s[0].toUpperCase() + s.slice(1);
+// Points arrive either as [{x, y}, ...] or as a flat list x1, y1, x2, y2, ...
+function toPoints(v) {
+  if (!Array.isArray(v)) return [];
+  if (v.length && typeof v[0] === 'number') { const out = []; for (let i = 0; i + 1 < v.length; i += 2) out.push({ x: v[i], y: v[i + 1] }); return out; }
+  return v.filter(p => p && typeof p === 'object');
+}
 // Where a free detail sits, in words a factory can follow.
 export function detailPlacementText(spec, e) {
   const top = group(spec) === 'top' || group(spec) === 'dress';
