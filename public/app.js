@@ -190,8 +190,8 @@ function renderPanel(prev) {
     ${isTop && s.sleeve !== 'none' ? sel('cuffs', ENUMS.cuffs.filter(v => v !== 'none')) : ''}
     ${g === 'top' ? `<div class="field"><label for="f-hood">Hood</label><select id="f-hood" data-key="hood"><option value="false">No</option><option value="true" ${s.hood ? 'selected' : ''}>Yes</option></select></div>` : ''}
     ${g === 'top' && s.hood ? sel('hoodStyle') + sel('hoodPanels') : ''}
-    ${sel('closure')}
-    ${sel('pocket', g === 'top' ? ['none', 'kangaroo', 'chest-patch', 'patch'] : g === 'bottom' ? ['none', 'side-seam', 'patch', 'cargo'] : ['none', 'side-seam'])}
+    ${sel('closure', g === 'top' ? ENUMS.closure : ENUMS.closure.filter(v => v !== 'placket'))}
+    ${sel('pocket', g === 'top' ? ['none', 'kangaroo', 'chest-patch', 'patch', 'welt'] : g === 'bottom' ? ['none', 'side-seam', 'patch', 'cargo'] : ['none', 'side-seam'])}
     ${!isTop ? sel('waistband', ['fitted', 'elastic', 'drawcord']) : ''}
     ${sel('hemFinish', g === 'bottom' ? ['hemmed', 'elastic'] : g === 'skirt' || g === 'dress' ? ['hemmed', 'raw'] : ['hemmed', 'rib', 'raw', 'drawcord'])}
     ${(s.details || []).length ? `<h3>Custom details</h3>${s.details.map(e => `<div class="field detail-row"><label title="${e.type}, ${e.view === 'both' ? 'front and back' : e.view}">${e.name.replace(/[<>&"]/g, '')}</label><span class="detail-ctl">${['trim', 'line'].includes(e.type) ? '' : `<input type="color" data-dcol="${e.id}" value="${e.color || (e.type === 'patch' ? s.colorMain : s.colorTrim)}" aria-label="Colour of ${e.name.replace(/[<>&"]/g, '')}">`}<button type="button" class="detail-del" data-ddel="${e.id}" aria-label="Remove ${e.name.replace(/[<>&"]/g, '')}">✕</button></span></div>`).join('')}` : ''}

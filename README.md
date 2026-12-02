@@ -54,7 +54,9 @@ Every design is kept in a library in your browser (**Designs** in the top bar), 
 
 ## Supported garments
 
-T-shirt, long-sleeve tee, sweatshirt, hoodie, shirt, jacket, dress, trousers, shorts, skirt.
+T-shirt, tank top, polo shirt, long-sleeve tee, sweatshirt, hoodie, quarter-zip, cardigan, shirt, jacket, bomber, puffer, gilet, dress, trousers, jeans, joggers, cargo trousers, leggings, shorts, skirt.
+
+On top of these, each design can carry free details placed anywhere in centimetres: colour-block panels, bands, edge stripes, seam and stitch lines, patches, zips, hardware and quilting. They are drawn on the sketch, listed in the tech pack, and can be recoloured or removed from the side panel. Hoods come as drawcord, plain, crossover or scuba, in 2 or 3 panels.
 
 ## Files
 

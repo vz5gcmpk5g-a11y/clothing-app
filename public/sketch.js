@@ -528,6 +528,15 @@ function drawTop(c, spec, view, codes, dims) {
     const step = isDress ? 6 : 8.5;
     for (let y = top + 2; y < bot - 3; y += step) { c.buttonhole(P(0, y), 1.5); c.button(P(0, y), 0.62); }
   }
+  if (front && spec.closure === 'placket') {
+    // short polo placket: 3.5 cm wide, 14 cm long, 3 buttons, box stitch at the base
+    const pw = 1.75, top = Math.min(neckDrop, 9) - 0.3, bot = top + 14;
+    c.path(`M ${-pw},${f2(top)} L ${pw},${f2(top)} L ${pw},${f2(bot)} L ${-pw},${f2(bot)} Z`, { fill: c.fill, w: 0.22 });
+    c.stitchPts([P(-pw + 0.35, top + 0.2), P(-pw + 0.35, bot - 0.35), P(pw - 0.35, bot - 0.35), P(pw - 0.35, top + 0.2)]);
+    c.stitch(P(-pw + 0.35, bot - 2.2), P(pw - 0.35, bot - 2.2));
+    c.stitch(P(-pw + 0.35, bot - 2.2), P(pw - 0.35, bot - 0.35)); c.stitch(P(pw - 0.35, bot - 2.2), P(-pw + 0.35, bot - 0.35));
+    for (const y of [top + 1.6, top + 6, top + 10.4]) { c.buttonhole(P(0, y), 1.4); c.button(P(0, y), 0.6); }
+  }
   if (front) drawTopPockets(c, spec, m, hemBand, bl);
 
   drawDetails(c, spec, view);
@@ -665,6 +674,17 @@ function drawTopPockets(c, spec, m, hemBand, bl) {
       const cx = (x0 + x1) / 2, w = x1 - x0;
       c.fold(`M ${f2(cx - w * 0.18)},${f2(top + H * 0.5)} q ${f2(w * 0.04)},${f2(H * 0.2)} ${f2(-w * 0.02)},${f2(H * 0.4)}`, 0.3);
       c.fold(`M ${f2(cx + w * 0.18)},${f2(top + H * 0.5)} q ${f2(-w * 0.04)},${f2(H * 0.2)} ${f2(w * 0.02)},${f2(H * 0.4)}`, 0.3);
+    }
+  } else if (spec.pocket === 'welt') {
+    // two slanted single-welt hand pockets
+    const y1 = bl - hemBand - 7, y0 = y1 - 14;
+    for (const s of [1, -1]) {
+      const a = P(s * m.hemWidth * 0.2, y0), b = P(s * m.hemWidth * 0.34, y1), n = perp(norm(sub(b, a)));
+      const q = [add(a, n, 1), add(b, n, 1), add(b, n, -1), add(a, n, -1)];
+      c.path(poly(q) + ' Z', { fill: c.fill, w: 0.22 });
+      c.stitchPts([...inset(q, 0.3), inset(q, 0.3)[0]]);
+      c.bartack(a, Math.atan2(n.y, n.x), 2); c.bartack(b, Math.atan2(n.y, n.x), 2);
+      c.fold(`M ${pt(add(b, P(s * 0.5, 1.5)))} q ${f2(s * 1.5)},3 ${f2(s * 0.5)},6`, 0.3);
     }
   } else if (spec.pocket === 'chest-patch') {
     const x = m.chestWidth * 0.12 + 1.5, y = m.armholeDepth - 2;
@@ -805,6 +825,7 @@ function drawBottom(c, spec, view, codes, dims) {
       for (const s of [1, -1]) {
         const x0 = s * 4.5, y0 = wb + 8;
         if (!elastic) dart(c, P(s * (m.waistWidth * 0.27), wb), P(s * (m.waistWidth * 0.27), wb + 7.5), 1.2);
+        if (spec.pocket === 'none') continue;                 // no pockets at all: clean back
         c.path(`M ${f2(x0)},${y0} h ${f2(s * 12)} v 1.2 h ${f2(-s * 12)} Z`, { stroke: OUTLINE, w: 0.18, fill: c.inner });
         c.bartack(P(x0, y0 + 0.6), Math.PI / 2, 1.3); c.bartack(P(x0 + s * 12, y0 + 0.6), Math.PI / 2, 1.3);
         if (!elastic) { c.buttonhole(P(x0 + s * 6, y0 + 2.4), 1.3); c.button(P(x0 + s * 6, y0 + 2.6), 0.55); }
@@ -899,6 +920,19 @@ function drawDetails(c, spec, view) {
         if (pts.length < 3) continue;
         const q = pts.map(pl.T);
         fill(`<path d="${poly(q)} Z" fill="${col}" stroke="${OUTLINE}" stroke-width="0.2" stroke-linejoin="round"/>` + stitchOf(e, q, true));
+      } else if (e.type === 'quilt') {
+        const step = Math.max(3, e.h || 8), cross = e.w > 0 ? Math.max(3, e.w) : 0;
+        const sleeve = e.area === 'sleeves';
+        const lines = [];
+        for (let v = sleeve ? step : -Math.ceil(60 / step) * step; v < 220; v += step) lines.push(sleeve ? [P(v, -60), P(v, 90)] : [P(-150, v), P(150, v)]);
+        if (cross) for (let v = sleeve ? cross / 2 : -150 + (150 % cross); v < 150; v += cross) lines.push(sleeve ? [P(-20, v), P(220, v)] : [P(v, -80), P(v, 220)]);
+        let sfx = '';
+        for (const ln of lines) {
+          const [a, b] = ln.map(pl.T);
+          if (!c.line_) sfx += `<path d="M ${pt(a)} L ${pt(b)}" stroke="#000" stroke-width="1.6" opacity="0.07"/>`;
+          sfx += `<path d="M ${pt(a)} L ${pt(b)}" stroke="${c.dark ? 'rgba(255,255,255,0.6)' : 'rgba(20,20,20,0.75)'}" stroke-width="0.16"/>`;
+        }
+        fill(sfx);
       } else if (e.type === 'edge-stripe') {
         if (e.area === 'sleeves') {
           const q = [P(-300, e.x), P(300, e.x), P(300, e.x + e.w), P(-300, e.x + e.w)].map(pl.T);

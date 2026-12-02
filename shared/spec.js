@@ -4,13 +4,24 @@
 
 export const CATEGORIES = {
   tshirt:     { label: 'T-shirt',          group: 'top' },
+  tank:       { label: 'Tank top',         group: 'top' },
+  polo:       { label: 'Polo shirt',       group: 'top' },
   longsleeve: { label: 'Long-sleeve tee',  group: 'top' },
   sweatshirt: { label: 'Sweatshirt',       group: 'top' },
   hoodie:     { label: 'Hoodie',           group: 'top' },
+  quarterzip: { label: 'Quarter-zip',      group: 'top' },
+  cardigan:   { label: 'Cardigan',         group: 'top' },
   shirt:      { label: 'Shirt',            group: 'top' },
   jacket:     { label: 'Jacket',           group: 'top' },
+  bomber:     { label: 'Bomber jacket',    group: 'top' },
+  puffer:     { label: 'Puffer jacket',    group: 'top' },
+  gilet:      { label: 'Gilet',            group: 'top' },
   dress:      { label: 'Dress',            group: 'dress' },
   trousers:   { label: 'Trousers',         group: 'bottom' },
+  jeans:      { label: 'Jeans',            group: 'bottom' },
+  joggers:    { label: 'Joggers',          group: 'bottom' },
+  cargo:      { label: 'Cargo trousers',   group: 'bottom' },
+  leggings:   { label: 'Leggings',         group: 'bottom' },
   shorts:     { label: 'Shorts',           group: 'bottom' },
   skirt:      { label: 'Skirt',            group: 'skirt' },
 };
@@ -20,8 +31,8 @@ export const ENUMS = {
   fit: ['slim', 'regular', 'oversized'],
   neckline: ['crew', 'v-neck', 'scoop', 'mock', 'collar', 'none'],
   sleeve: ['none', 'short', 'elbow', 'three-quarter', 'long'],
-  closure: ['none', 'full-zip', 'half-zip', 'buttons'],
-  pocket: ['none', 'kangaroo', 'chest-patch', 'side-seam', 'patch', 'cargo'],
+  closure: ['none', 'full-zip', 'half-zip', 'buttons', 'placket'],
+  pocket: ['none', 'kangaroo', 'chest-patch', 'side-seam', 'patch', 'cargo', 'welt'],
   cuffs: ['none', 'rib', 'hemmed', 'button-cuff'],
   hemFinish: ['hemmed', 'rib', 'raw', 'elastic', 'drawcord'],
   waistband: ['none', 'fitted', 'elastic', 'drawcord'],
@@ -30,7 +41,7 @@ export const ENUMS = {
   hemShape: ['straight', 'curved', 'split'],
   pleats: ['none', 'single', 'double'],
   hoodStyle: ['drawcord', 'plain', 'crossover', 'scuba'],
-  detailType: ['panel', 'band', 'edge-stripe', 'line', 'patch', 'zip', 'trim'],
+  detailType: ['panel', 'band', 'edge-stripe', 'line', 'patch', 'zip', 'trim', 'quilt'],
   detailView: ['front', 'back', 'both'],
   detailArea: ['body', 'sleeves', 'hood'],
   detailSide: ['both', 'center', 'left', 'right'],
@@ -77,6 +88,17 @@ const BASE_TOP = {
 
 const DEFAULTS = {
   tshirt: { fabric: 'Cotton single jersey', gsm: 180, neckline: 'crew', sleeve: 'short', cuffs: 'hemmed', hemFinish: 'hemmed', m: {} },
+  tank: { fabric: 'Cotton single jersey', gsm: 180, neckline: 'scoop', sleeve: 'none', cuffs: 'none', hemFinish: 'hemmed', m: { chestWidth: 49, waistWidth: 47, hemWidth: 48, shoulderWidth: 33, armholeDepth: 25, neckWidth: 20, frontNeckDrop: 14 } },
+  polo: { fabric: 'Cotton pique', gsm: 220, neckline: 'collar', sleeve: 'short', cuffs: 'rib', hemFinish: 'hemmed', closure: 'placket', hemShape: 'split', m: { bodyLength: 71, neckWidth: 16, frontNeckDrop: 8, sleeveOpening: 15.5 } },
+  quarterzip: { fabric: 'Cotton/poly brushed fleece', gsm: 320, neckline: 'mock', sleeve: 'long', cuffs: 'rib', hemFinish: 'rib', closure: 'half-zip', m: { bodyLength: 68, chestWidth: 56, waistWidth: 54, hemWidth: 48, shoulderWidth: 50, armholeDepth: 25, sleeveLength: 61, sleeveOpening: 9, neckWidth: 18 } },
+  cardigan: { fabric: 'Cotton rib knit', gsm: 320, neckline: 'v-neck', sleeve: 'long', cuffs: 'rib', hemFinish: 'rib', closure: 'buttons', m: { bodyLength: 66, chestWidth: 54, waistWidth: 52, hemWidth: 47, shoulderWidth: 47, armholeDepth: 24, sleeveLength: 62, sleeveOpening: 9, neckWidth: 17, frontNeckDrop: 24 } },
+  bomber: { fabric: 'Nylon twill, satin lined', gsm: 140, neckline: 'mock', sleeve: 'long', cuffs: 'rib', hemFinish: 'rib', closure: 'full-zip', pocket: 'welt', m: { bodyLength: 66, chestWidth: 60, waistWidth: 58, hemWidth: 51, shoulderWidth: 50, armholeDepth: 27, sleeveLength: 65, sleeveOpening: 10.5, neckWidth: 19, frontNeckDrop: 7 } },
+  puffer: { fabric: 'Nylon ripstop, down-proof, 150 g padding', gsm: 60, neckline: 'mock', sleeve: 'long', cuffs: 'hemmed', hemFinish: 'hemmed', closure: 'full-zip', pocket: 'welt', details: [{ id: 'q-body', type: 'quilt', name: 'Body quilting', view: 'both', area: 'body', side: 'center', points: [], x: 0, y: 0, w: 0, h: 9, rotation: 0, color: '', finish: 'topstitch', shape: 'rect' }, { id: 'q-slv', type: 'quilt', name: 'Sleeve quilting', view: 'both', area: 'sleeves', side: 'center', points: [], x: 0, y: 0, w: 0, h: 9, rotation: 0, color: '', finish: 'topstitch', shape: 'rect' }], m: { bodyLength: 68, chestWidth: 62, waistWidth: 61, hemWidth: 60, shoulderWidth: 50, armholeDepth: 28, sleeveLength: 66, sleeveOpening: 13, neckWidth: 20, frontNeckDrop: 7 } },
+  gilet: { fabric: 'Nylon ripstop, down-proof, 100 g padding', gsm: 60, neckline: 'mock', sleeve: 'none', cuffs: 'none', hemFinish: 'hemmed', closure: 'full-zip', pocket: 'welt', details: [{ id: 'q-body', type: 'quilt', name: 'Body quilting', view: 'both', area: 'body', side: 'center', points: [], x: 0, y: 0, w: 0, h: 8, rotation: 0, color: '', finish: 'topstitch', shape: 'rect' }], m: { bodyLength: 66, chestWidth: 56, waistWidth: 54, hemWidth: 54, shoulderWidth: 40, armholeDepth: 27, neckWidth: 19, frontNeckDrop: 7 } },
+  jeans: { fabric: 'Cotton denim, 12 oz', gsm: 400, waistband: 'fitted', pocket: 'side-seam', hemFinish: 'hemmed', closure: 'buttons', m: { bodyLength: 105, waistWidth: 41, hipWidth: 51, rise: 27, inseam: 80, thighWidth: 30.5, legOpening: 18 } },
+  joggers: { fabric: 'Cotton/poly brushed fleece', gsm: 320, waistband: 'drawcord', pocket: 'side-seam', hemFinish: 'elastic', m: { bodyLength: 100, waistWidth: 38, hipWidth: 50, rise: 29, inseam: 73, thighWidth: 31, legOpening: 13 } },
+  cargo: { fabric: 'Cotton ripstop', gsm: 260, waistband: 'fitted', pocket: 'cargo', hemFinish: 'hemmed', closure: 'buttons', m: { bodyLength: 105, waistWidth: 41, hipWidth: 55, rise: 29, inseam: 78, thighWidth: 35, legOpening: 23 } },
+  leggings: { fabric: 'Polyester/elastane interlock', gsm: 240, waistband: 'elastic', pocket: 'none', hemFinish: 'hemmed', m: { bodyLength: 92, waistWidth: 33, hipWidth: 42, rise: 26, inseam: 68, thighWidth: 24, legOpening: 11 } },
   longsleeve: { fabric: 'Cotton single jersey', gsm: 200, neckline: 'crew', sleeve: 'long', cuffs: 'rib', hemFinish: 'hemmed', m: { sleeveLength: 63, sleeveOpening: 9 } },
   sweatshirt: { fabric: 'Cotton/poly brushed fleece', gsm: 340, neckline: 'crew', sleeve: 'long', cuffs: 'rib', hemFinish: 'rib', m: { bodyLength: 68, chestWidth: 56, waistWidth: 54, hemWidth: 48, shoulderWidth: 50, armholeDepth: 25, sleeveLength: 61, sleeveOpening: 9, neckWidth: 18 } },
   hoodie: { fabric: 'Cotton/poly brushed fleece', gsm: 380, neckline: 'none', sleeve: 'long', cuffs: 'rib', hemFinish: 'rib', pocket: 'kangaroo', hood: true, m: { bodyLength: 70, chestWidth: 57, waistWidth: 55, hemWidth: 49, shoulderWidth: 51, armholeDepth: 26, sleeveLength: 62, sleeveOpening: 9.5, neckWidth: 19, frontNeckDrop: 11, hoodHeight: 35 } },
@@ -116,7 +138,7 @@ export function defaultSpec(category = 'tshirt', keep = {}) {
     graphicText: keep.graphicText || '',
     graphicPlacement: keep.graphicPlacement || 'none',
     graphics: [],
-    details: [],
+    details: structuredClone(d.details || []),
     sleeveStyle: d.sleeveStyle || 'set-in',
     hemShape: d.hemShape || 'straight',
     pleats: 'none',
@@ -329,6 +351,7 @@ export function detailPlacementText(spec, e) {
   const ref = e.area === 'sleeves' ? 'shoulder point' : top ? 'HPS' : 'waist edge';
   const ys = e.points.map(p => p.y), xs = e.points.map(p => p.x);
   let pos = '';
+  if (e.type === 'quilt') return `${cap1(views)}, ${e.area === 'sleeves' ? 'sleeves' : e.area}: stitched channels every ${e.h || 8} cm${e.w ? ` crossed by lines every ${e.w} cm` : ''}; see sketch`;
   if (e.type === 'band') pos = e.area === 'sleeves'
     ? [e.w > 0 && `from ${e.x} to ${r1(e.x + e.w)} cm below the shoulder point`, e.h > 0 && `${e.h} cm wide, ${e.y} cm in from the top edge`].filter(Boolean).join(', ') || 'full sleeve'
     : [e.h > 0 && `from ${e.y} to ${r1(e.y + e.h)} cm below ${ref}`, e.w > 0 && `from ${e.x} to ${r1(e.x + e.w)} cm from centre`].filter(Boolean).join(', ') || 'full piece';
@@ -365,6 +388,9 @@ export function billOfMaterials(spec) {
   if (ribUsed) rows.push({ item: '1x1 rib', spec: 'Cotton/elastane 95/5, 300 gsm', color: spec.colorTrim, placement: [spec.cuffs === 'rib' && 'Cuffs', spec.hemFinish === 'rib' && 'Hem band'].filter(Boolean).join(', ') });
   if (spec.neckline === 'crew' || spec.neckline === 'mock') rows.push({ item: 'Neck rib', spec: '1x1 rib, 2 cm finished', color: spec.colorTrim, placement: 'Neckline' });
   if (spec.closure === 'full-zip') rows.push({ item: 'Zip', spec: '#5 metal open-ended, auto-lock slider', color: spec.colorTrim, placement: 'Centre front' });
+  if (spec.closure === 'placket') rows.push({ item: 'Buttons', spec: '3 x 18L 4-hole', color: spec.colorTrim, placement: 'Front placket' });
+  if (spec.pocket === 'welt' && (g === 'top' || g === 'dress')) rows.push({ item: 'Pocketing', spec: 'Polyester taffeta pocket bag', color: 'Match main', placement: '2 welt hand pockets' });
+  for (const e of spec.details || []) if (e.type === 'quilt') rows.push({ item: 'Padding', spec: `${e.name}: channels ${e.h || 8} cm apart${e.w ? `, crossed every ${e.w} cm` : ''}`, color: '-', placement: e.area === 'sleeves' ? 'Sleeves' : e.area === 'hood' ? 'Hood' : 'Body' });
   if (spec.closure === 'half-zip') rows.push({ item: 'Zip', spec: '#5 coil closed-end, 20 cm', color: spec.colorTrim, placement: 'Centre front' });
   if (spec.closure === 'buttons') rows.push({ item: 'Buttons', spec: g === 'bottom' || g === 'skirt' ? '1 x 20L shank button' : '18L 4-hole corozo', color: spec.colorTrim, placement: g === 'top' ? 'Placket' + (spec.cuffs === 'button-cuff' ? ', cuffs' : '') : 'Waistband' });
   const hoodCord = spec.hood && spec.hoodStyle === 'drawcord';
@@ -411,6 +437,8 @@ export function defaultConstruction(spec) {
     if (spec.waistband === 'drawcord') notes.push('Waistband: enclosed elastic with internal drawcord via 2 eyelets.');
     if (g === 'bottom') notes.push('Crotch: bartack at crotch point; back rise double-stitched.');
   }
+  if (spec.closure === 'placket') notes.push('Front placket: 3.5 cm wide, 14 cm long, 3 buttons, box stitch with cross at the base.');
+  if (spec.pocket === 'welt' && (g === 'top' || g === 'dress')) notes.push('Hand pockets: 2 slanted single welts, 15 x 2 cm, bartacked at both ends.');
   if (spec.closure === 'full-zip') notes.push('Centre front: zip set behind facing, 6 mm edge stitch both sides.');
   if (spec.closure === 'buttons' && g === 'top') notes.push('Front placket: 3 cm box placket, buttonholes vertical, 9 cm spacing.');
   if (spec.pocket === 'kangaroo') notes.push('Kangaroo pocket: twin needle top edge and pocket mouths, bartacks at both ends of each mouth, bottom edge caught in the hem seam.');
@@ -437,6 +465,9 @@ const COLORS = {
 };
 
 const CAT_WORDS = [
+  [/\bpuffer|down jacket|padded jacket|quilted jacket/i, 'puffer'], [/\bgilet|body ?warmer|puffer vest|padded vest/i, 'gilet'], [/\bbomber/i, 'bomber'],
+  [/\bpolo\b/i, 'polo'], [/\btank\b|\bvest top|singlet/i, 'tank'], [/quarter[- ]zip|1\/4[- ]zip|half[- ]zip (sweat|top|pullover|fleece)/i, 'quarterzip'], [/\bcardigan/i, 'cardigan'],
+  [/\bjeans\b|denim (trousers|pants)/i, 'jeans'], [/\bjoggers|sweatpants|track ?pants/i, 'joggers'], [/\bcargos?\b(?! pocket)/i, 'cargo'], [/\bleggings|tights\b/i, 'leggings'],
   [/\bhoodie|hooded sweat/i, 'hoodie'], [/\bsweatshirt|crewneck sweat|jumper/i, 'sweatshirt'], [/long[- ]?sleeve (tee|t-shirt|top)/i, 'longsleeve'],
   [/\bt-?shirt|\btee\b/i, 'tshirt'], [/\bshirt\b|\bblouse/i, 'shirt'], [/\bjacket|bomber|coach jacket|windbreaker/i, 'jacket'],
   [/\bdress\b/i, 'dress'], [/\btrousers|\bpants\b|joggers|sweatpants|chinos|jeans/i, 'trousers'], [/\bshorts\b/i, 'shorts'], [/\bskirt\b/i, 'skirt'],
@@ -517,6 +548,25 @@ export function parseRequest(text, current) {
     if (!top && /knee (panel|patch)/.test(t)) addDetail({ type: 'band', name: 'Knee panel', view: 'front', side: 'center', y: r1(m.rise + (m.bodyLength - m.rise) * 0.3), h: 20, color: colOf('knee (?:panel|patch)'), finish: 'twin-needle' }, 'Knee panels');
   }
 
+  // Shape words that change the silhouette
+  if (g === 'top') {
+    if (/\bcropped\b|\bcrop top\b/.test(t) && !/\d/.test(t)) { m.bodyLength = Math.max(38, m.bodyLength - 16); changes.push(`Cropped: length ${m.bodyLength} cm`); }
+    else if (/long[- ]?line/.test(t)) { m.bodyLength += 10; changes.push(`Longline: length ${m.bodyLength} cm`); }
+    if (/\bboxy\b/.test(t)) { m.hemWidth = m.waistWidth = m.chestWidth; changes.push('Boxy: straight sides'); }
+  }
+  if (g === 'bottom') {
+    if (/wide[- ]leg|\bbaggy legs?/.test(t)) { m.legOpening = Math.max(m.legOpening, 30); m.thighWidth += 3; changes.push(`Wide leg: leg opening ${m.legOpening} cm`); }
+    else if (/\bflared?\b|boot[- ]?cut/.test(t)) { m.legOpening += 8; changes.push(`Flared: leg opening ${m.legOpening} cm`); }
+    else if (/\btapered\b/.test(t)) { m.legOpening = Math.max(11, m.legOpening - 4); changes.push(`Tapered: leg opening ${m.legOpening} cm`); }
+    else if (/straight[- ]leg/.test(t)) { m.legOpening = r1(m.thighWidth * 0.7); changes.push(`Straight leg: leg opening ${m.legOpening} cm`); }
+  }
+  if (g === 'skirt' || g === 'dress') {
+    const len = /\bmini\b/.test(t) ? (g === 'skirt' ? 42 : 85) : /\bmidi\b/.test(t) ? (g === 'skirt' ? 75 : 110) : /\bmaxi\b/.test(t) ? (g === 'skirt' ? 95 : 135) : 0;
+    if (len) { m.bodyLength = len; changes.push(`Length ${len} cm`); }
+    if (g === 'skirt' && /\bpencil\b/.test(t)) { m.hemWidth = m.hipWidth - 3; changes.push('Pencil shape'); }
+    if (g === 'skirt' && /a[- ]line/.test(t)) { m.hemWidth = m.hipWidth + 16; changes.push('A-line shape'); }
+  }
+
   if (g === 'top' || g === 'dress') {
     if (/sleeveless|tank|no sleeves|vest top/.test(t)) set('sleeve', 'none', 'Sleeveless');
     else if (/long[- ]sleeve|long sleeves/.test(t)) { set('sleeve', 'long', 'Long sleeves'); if (m.sleeveLength < 50) m.sleeveLength = 62; if (m.sleeveOpening > 13 && spec.cuffs === 'rib') m.sleeveOpening = 9; }
@@ -582,6 +632,7 @@ export function parseRequest(text, current) {
 
   // Closures
   if (/no (zip|zipper|buttons)|remove (the )?(zip|zipper|buttons)/.test(t)) set('closure', 'none', 'Closure removed');
+  else if (/button placket|polo placket|\bplacket\b/.test(t) && g === 'top') set('closure', 'placket', 'Button placket');
   else if (/half[- ]zip|quarter[- ]zip|1\/4 zip/.test(t)) set('closure', 'half-zip', 'Half zip');
   else if (/full[- ]zip|zip[- ]up|zipper|\bzip\b/.test(t)) set('closure', 'full-zip', 'Full zip');
   else if (/button(s|ed)?( up| front| down|-down)?\b/.test(t) && !/button cuff/.test(t)) set('closure', 'buttons', 'Button front');
