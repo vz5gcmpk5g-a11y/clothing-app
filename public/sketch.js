@@ -169,25 +169,44 @@ function drawTop(c, spec, view, codes, dims) {
   const hemY = bl + (split && !front ? 3 : 0);               // split hem: back drops 3 cm
   const hemSideY = curved ? bl - 6 : hemY;
   const hR = P(m.hemWidth / 2, hemSideY);
+  const bR = P(Math.max(hR.x + 0.8, Math.min(wR.x, hR.x + 3)), bl - hemBand - 2.2);   // fullness above a rib hem
   const neckDrop = front ? m.frontNeckDrop : (spec.hood ? 3 : 2.2);
   const wovenTop = !knit;
 
   // ---- Sleeves (behind the body) ----
   const sleeves = [];
-  let d = null, n = null, theta = 0;
+  let d = null, n = null, theta = 0, underArm = null;
   if (spec.sleeve !== 'none') {
-    theta = { short: 56, elbow: 44, 'three-quarter': 36, long: 24 }[spec.sleeve] * Math.PI / 180;
+    theta = { short: 56, elbow: 46, 'three-quarter': 41, long: 38 }[spec.sleeve] * Math.PI / 180;
     d = P(Math.sin(theta), Math.cos(theta));
     n = P(-Math.cos(theta), Math.sin(theta));
     const e1 = add(spR, d, m.sleeveLength);
     const e2 = add(e1, n, m.sleeveOpening);
+    const cuffLen = spec.cuffs === 'rib' ? 7 : spec.cuffs === 'button-cuff' ? 6 : 0;
+    // Sleeve proportions: the width at the armpit comes from the armhole, the
+    // sleeve keeps its fullness through the upper arm, then tapers to the wrist
+    // and (with a cuff) gathers into it, so the fabric is wider than the cuff.
+    const along = p => (p.x - spR.x) * d.x + (p.y - spR.y) * d.y;
+    const across = p => (p.x - spR.x) * n.x + (p.y - spR.y) * n.y;
+    const aA = along(apR), wA = across(apR);
+    const full = cuffLen ? Math.min(wA, m.sleeveOpening * (spec.cuffs === 'rib' ? 1.3 : 1.2) + 2) : m.sleeveOpening;
+    const g2 = add(add(e1, d, -cuffLen), n, Math.max(m.sleeveOpening, full));   // sleeve edge where it meets the cuff
+    const aG = m.sleeveLength - cuffLen;
+    const longSleeve = aG - aA > 12;
+    const wMid = Math.max(full, wA * 0.5 + full * 0.5 + (longSleeve ? 1.6 : 0));
+    const uCtl = add(add(spR, d, aA + (aG - aA) * 0.42), n, wMid);
+    underArm = t => qpts(apR, uCtl, g2, 20)[Math.round(t * 20)];   // point along the underarm edge
     for (const s of [1, -1]) {
       const T = p => P(p.x * s, p.y);
       const pts = [spR, e1, e2, apR].map(T);
       c.track(...pts);
-      c.panel(`M ${pt(pts[0])} L ${pt(pts[1])} L ${pt(pts[2])} Q ${pt(T(lerp(apR, e2, 0.5)))} ${pt(pts[3])} Z`);
-      const cuff = spec.cuffs === 'rib' ? 7 : spec.cuffs === 'button-cuff' ? 6 : 0;
+      const cuff = cuffLen;
       const c1 = T(add(e1, d, -cuff)), c2 = T(add(e2, d, -cuff));
+      c.panel(`M ${pt(pts[0])} L ${pt(pts[1])} L ${pt(pts[2])} L ${pt(c2)} L ${pt(T(g2))} Q ${pt(T(uCtl))} ${pt(pts[3])} Z`);
+      if (cuff && full > m.sleeveOpening + 0.5) for (const t of [0.2, 0.45, 0.7, 0.9]) {   // gathers into the cuff
+        const a = lerp(c1, T(g2), t);
+        c.fold(`M ${pt(a)} l ${f2(-d.x * s * 2.4)},${f2(-d.y * 2.4)}`, 0.4);
+      }
       if (cuff) {
         c.path(`M ${pt(c1)} L ${pt(T(e1))} L ${pt(T(e2))} L ${pt(c2)} Z`, { fill: c.trim });
         if (spec.cuffs === 'rib') { c.rib(c1, c2, T(e1), T(e2)); c.twin(add(c1, d, -0.5), add(c2, d, -0.5), 0.45 * s); }
@@ -258,10 +277,10 @@ function drawTop(c, spec, view, codes, dims) {
     const dip = (m.hemWidth - m.waistWidth) * 0.12;
     b += ` L ${pt(wR)} L ${pt(hemR)} Q ${pt(P(0, bl + dip))} ${pt(mir(hemR))} L ${pt(mir(wR))} L ${pt(mir(apR))}`;
   } else {
-    b += spline([apR, wR, hR]);
+    b += hemBand ? spline([apR, wR, bR]) + ` Q ${pt(P(bR.x, bl - hemBand))} ${pt(P(hR.x, bl - hemBand))} L ${pt(hR)}` : spline([apR, wR, hR]);
     if (curved) b += ` C ${pt(P(hR.x, bl - 1.5))} ${pt(P(hR.x * 0.45, bl))} ${pt(P(0, bl))} C ${pt(P(-hR.x * 0.45, bl))} ${pt(P(-hR.x, bl - 1.5))} ${pt(mir(hR))}`;
     else b += ` L ${pt(mir(hR))}`;
-    b += spline([mir(hR), mir(wR), mir(apR)]);
+    b += hemBand ? ` L ${pt(P(-hR.x, bl - hemBand))} Q ${pt(P(-bR.x, bl - hemBand))} ${pt(mir(bR))}` + spline([mir(bR), mir(wR), mir(apR)]) : spline([mir(hR), mir(wR), mir(apR)]);
   }
   b += spec.sleeve === 'none' ? ` Q ${pt(P(-spR.x + 2.5, apR.y - 3))} ${pt(mir(spR))}` : ` L ${pt(mir(spR))}`;
   b += ` L ${pt(mir(hpsR))} ${poly(neckEdge).replace(/^M [^L]*/, '')} Z`;
@@ -279,7 +298,7 @@ function drawTop(c, spec, view, codes, dims) {
       c.twinPts(offset(pts, s * 0.5), s * 0.45);
     } else if (spec.sleeveStyle === 'drop-shoulder') {
       const e2u = P(e2.x * s, e2.y);
-      const sd = add(spR, d, 6), ad = add(apR, norm(sub(e2u, apR)), 3.5);
+      const sd = add(spR, d, 6), ad = underArm(0.1);
       const ctl = add(lerp(sd, ad, 0.5), n, -1.2);
       const pts = qpts(T(sd), T(ctl), T(ad));
       c.path(poly(pts), { stroke: OUTLINE, w: 0.2 });
