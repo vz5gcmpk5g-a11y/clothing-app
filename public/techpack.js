@@ -11,7 +11,21 @@ export function renderTechPack(spec, { revisions = [], snapshots = [] } = {}) {
   const bom = billOfMaterials(spec);
   const construction = [...defaultConstruction(spec), ...spec.constructionNotes];
   const pages = [];
-  const total = 4;
+  const total = 5;
+  const isTop = ['top', 'dress'].includes(CATEGORIES[spec.category].group);
+
+  // Every colour used in the design, in one list for the colourway block
+  const colours = [];
+  const addColour = (hex, use) => {
+    if (!/^#[0-9a-f]{6}$/i.test(hex || '')) return;
+    const c = colours.find(o => o.hex === hex.toUpperCase());
+    if (c) { if (!c.uses.includes(use)) c.uses.push(use); } else colours.push({ hex: hex.toUpperCase(), uses: [use] });
+  };
+  addColour(spec.colorMain, 'Main');
+  addColour(spec.colorTrim, 'Trim');
+  for (const e of spec.details || []) addColour(e.color, e.name);
+  for (const e of spec.graphics || []) addColour(e.color, 'Artwork');
+  addColour(spec.stitchColor, 'Stitching');
 
   const header = (title, n) => `
     <header class="tp-head">
@@ -48,16 +62,16 @@ export function renderTechPack(spec, { revisions = [], snapshots = [] } = {}) {
         <table class="tp-kv">${features.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join('')}</table>
         <h4>Colourway</h4>
         <div class="tp-swatches">
-          <div><span style="background:${spec.colorMain}"></span>Main<br><code>${spec.colorMain.toUpperCase()}</code></div>
-          ${spec.colorTrim !== spec.colorMain ? `<div><span style="background:${spec.colorTrim}"></span>Trim<br><code>${spec.colorTrim.toUpperCase()}</code></div>` : ''}
+          ${colours.map(c => `<div><span style="background:${c.hex}"></span>${esc(c.uses.join(', '))}<br><code>${c.hex}</code></div>`).join('')}
         </div>
+        <p class="tp-small">Colour codes are screen references. Match to the approved Pantone reference or lab dip before bulk.</p>
       </aside>
     </div>${footer(1)}</section>`);
 
   // Page 2: technical flats with callouts + construction
   pages.push(`<section class="tp-page">${header('Technical flats and construction', 2)}
     <div class="tp-tech">
-      <div class="tp-flats line">${renderFlats(spec, { mode: 'line', dims: true })}</div>
+      <div class="tp-flatcol"><div class="tp-flats line">${renderFlats(spec, { mode: 'line', dims: true })}</div><p class="tp-small">Black and white line drawing for construction. Grey areas are contrast panels and rib; see page 1 for colours.</p></div>
       <aside class="tp-side">
         <h4>Construction details</h4>
         <ol class="tp-notes">${construction.map(n => `<li>${esc(n)}</li>`).join('')}</ol>
@@ -87,6 +101,36 @@ export function renderTechPack(spec, { revisions = [], snapshots = [] } = {}) {
       <tbody>${(revisions.length ? revisions : [{ note: 'First draft', time: Date.now() }]).map((r, i) => `<tr><td>${i + 1}</td><td>${new Date(r.time).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</td><td>${esc(r.note)}</td></tr>`).join('')}</tbody>
     </table>
     ${footer(4)}</section>`);
+
+  // Page 5: artwork, labels, packing, approval
+  const art = [
+    ...(spec.graphics || []).map(e => ['Print', `"${e.text}"`, graphicPlacementText(spec, e), 'Screen print; artwork file and strike-off to be approved']),
+    ...(spec.details || []).filter(e => e.type === 'patch').map(e => ['Patch', e.name, detailPlacementText(spec, e), 'Sample to be approved']),
+  ];
+  const labels = [
+    ['Main label', 'Woven, 5 x 2 cm', isTop ? 'Centre back neck' : 'Centre back waistband, inside'],
+    ['Size label', 'Woven or printed', 'Next to main label'],
+    ['Care and content label', 'Printed satin: fibre content, care symbols, country of origin', isTop ? 'Wearer\'s left side seam, 10 cm above hem' : 'Inside waistband, wearer\'s left'],
+    ['Hangtag', 'Card with string, barcode sticker on back', isTop ? 'Through main label loop' : 'Through belt loop or waistband'],
+  ];
+  const packing = [
+    'Trim all loose threads; press or steam before folding.',
+    'Fold flat to about 30 x 40 cm with the front facing up.',
+    'One piece per recyclable polybag with size sticker and suffocation warning.',
+    'Cartons packed by size and colour; carton marking to be confirmed on the order.',
+  ];
+  const tbl = (head, rows) => `<table class="tp-bom"><thead><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+  pages.push(`<section class="tp-page">${header('Artwork, labels, packing and approval', 5)}
+    ${art.length ? `<h4>Artwork and branding</h4>${tbl(['Type', 'Artwork', 'Placement', 'Notes'], art)}` : ''}
+    <h4>Labels</h4>${tbl(['Label', 'Description', 'Placement'], labels)}
+    <h4>Folding and packing</h4><ol class="tp-notes">${packing.map(n => `<li>${n}</li>`).join('')}</ol>
+    <h4>Sample request</h4>
+    <p class="tp-small">Please send 1 proto sample in size ${BASE_SIZE} in the main colourway (available fabric of similar weight is fine for proto), then a size set after fit approval and a pre-production sample in final fabric, colour and trims before bulk.</p>
+    <h4>Sample comments and approval</h4>
+    <table class="tp-sign"><thead><tr><th>Stage</th><th>Date received</th><th>Comments</th><th>Approved by</th></tr></thead>
+      <tbody>${['Proto sample', 'Fit / size set', 'Pre-production', 'Lab dips and trims'].map(st => `<tr><td>${st}</td><td></td><td></td><td></td></tr>`).join('')}</tbody></table>
+    <p class="tp-small">Labels and packing above are the standard set-up and can be changed to the brand's own requirements.</p>
+    ${footer(5)}</section>`);
 
   return pages.join('');
 }

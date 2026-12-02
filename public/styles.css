@@ -101,6 +101,16 @@ input, select, textarea { font: inherit; color: inherit; }
 .tp-spec .how { color: #666; font-size: 8pt; }
 .tp-small { font-size: 8pt; color: #666; }
 .chip { display: inline-block; width: 10px; height: 10px; border: 1px solid #bbb; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+.tp-page, .tp-page * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.tp-flatcol { min-height: 0; display: flex; flex-direction: column; }
+.tp-flatcol .tp-flats { flex: 1; }
+.tp-flatcol .tp-small { margin: 4px 0 0; text-align: center; }
+.tp-swatches { flex-wrap: wrap; }
+.tp-swatches > div { max-width: 24mm; }
+.tp-sign { width: 100%; border-collapse: collapse; font-size: 8.8pt; }
+.tp-sign th { background: #1b1b1b; color: #fff; text-align: left; padding: 4px 6px; font-weight: 600; }
+.tp-sign td { border: 1px solid #cfcfcf; padding: 3.5px 6px; height: 9mm; }
+.tp-sign td:first-child { width: 20%; font-weight: 600; } .tp-sign td:nth-child(2) { width: 14%; } .tp-sign td:last-child { width: 18%; }
 .tp-foot { margin-top: auto; display: flex; justify-content: space-between; font-size: 7pt; color: #888; border-top: 1px solid #ddd; padding-top: 4px; }
 
 .print-root { display: none; }
