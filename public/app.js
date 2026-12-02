@@ -143,6 +143,7 @@ function renderAll(prev) {
 function renderSketch() {
   if (!state.spec) return;
   $('#sketch').innerHTML = renderFlats(state.spec, { mode: $('#lineArt').checked ? 'line' : 'color', dims: $('#showDims').checked });
+  sketchZoomApply();          // keep the current zoom when the sketch is redrawn
   wireGraphics();
 }
 
@@ -386,6 +387,53 @@ function renderReal() {
 }
 $('#photoBtn').onclick = () => startReal('photos');
 $('#meshBtn').onclick = () => startReal('mesh');
+
+// ---- Sketch zoom and pan (wheel, pinch, drag, double-click). The sketch is vector, so it stays sharp. ----
+const SZ = { s: 1, x: 0, y: 0 };
+function sketchZoomApply() {
+  const box = $('#sketch'), svg = box.querySelector('svg');
+  SZ.s = Math.min(12, Math.max(1, SZ.s));
+  const mx = (SZ.s - 1) * box.clientWidth / 2, my = (SZ.s - 1) * box.clientHeight / 2;
+  SZ.x = Math.min(mx, Math.max(-mx, SZ.x)); SZ.y = Math.min(my, Math.max(-my, SZ.y));
+  if (svg) {
+    // resize the drawing itself rather than scaling a bitmap of it, so lines stay sharp at any zoom
+    const cs = getComputedStyle(box), cw = box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight), ch = box.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+    if (SZ.s === 1) svg.style.cssText = '';
+    else svg.style.cssText = `display:block;width:${cw * SZ.s}px;height:${ch * SZ.s}px;max-width:none;margin-left:${(cw - cw * SZ.s) / 2 + SZ.x}px;margin-top:${(ch - ch * SZ.s) / 2 + SZ.y}px`;
+  }
+  $('#szPct').textContent = `${Math.round(SZ.s * 100)}%`;
+  box.classList.toggle('zoomed', SZ.s > 1);
+}
+function sketchZoomAt(factor, cx, cy) {      // cx, cy: point relative to the centre of the sketch area
+  const s2 = Math.min(12, Math.max(1, SZ.s * factor)), k = s2 / SZ.s;
+  SZ.x = cx - (cx - SZ.x) * k; SZ.y = cy - (cy - SZ.y) * k; SZ.s = s2; sketchZoomApply();
+}
+function sketchZoomReset() { SZ.s = 1; SZ.x = SZ.y = 0; sketchZoomApply(); }
+{
+  const box = $('#sketch'), pts = new Map();
+  const rel = (x, y) => { const r = box.getBoundingClientRect(); return { x: x - r.left - r.width / 2, y: y - r.top - r.height / 2 }; };
+  const onText = e => !!e.target.closest?.('[data-gid]');      // text elements keep their own drag
+  let pinch = 0;
+  box.addEventListener('wheel', e => { e.preventDefault(); const p = rel(e.clientX, e.clientY); sketchZoomAt(Math.exp(-e.deltaY * 0.0022), p.x, p.y); }, { passive: false });
+  box.addEventListener('dblclick', e => { if (onText(e)) return; const p = rel(e.clientX, e.clientY); if (SZ.s > 1.05) sketchZoomReset(); else sketchZoomAt(2.5, p.x, p.y); });
+  box.addEventListener('pointerdown', e => { if (onText(e)) return; box.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); pinch = 0; });
+  box.addEventListener('pointermove', e => {
+    const prev = pts.get(e.pointerId); if (!prev) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.size === 1) { SZ.x += e.clientX - prev.x; SZ.y += e.clientY - prev.y; sketchZoomApply(); }
+    else if (pts.size === 2) {
+      const [a, b] = [...pts.values()], d = Math.hypot(a.x - b.x, a.y - b.y), p = rel((a.x + b.x) / 2, (a.y + b.y) / 2);
+      if (pinch) sketchZoomAt(d / pinch, p.x, p.y);
+      pinch = d;
+    }
+  });
+  const end = e => { pts.delete(e.pointerId); pinch = 0; };
+  box.addEventListener('pointerup', end); box.addEventListener('pointercancel', end);
+  $('#szIn').onclick = () => sketchZoomAt(1.5, 0, 0);
+  $('#szOut').onclick = () => sketchZoomAt(1 / 1.5, 0, 0);
+  $('#szFit').onclick = sketchZoomReset;
+  window.addEventListener('resize', sketchZoomApply);
+}
 
 // ---- Photo zoom and pan (wheel, pinch, drag, double-click) ----
 const Z = { s: 1, x: 0, y: 0 };

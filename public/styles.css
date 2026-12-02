@@ -217,3 +217,8 @@ input, select, textarea { font: inherit; color: inherit; }
 .detail-ctl input[type=color] { width: 44px; flex: none; }
 .detail-del { border: 1px solid var(--line, #ddd); background: #fff; border-radius: 6px; width: 28px; height: 28px; cursor: pointer; color: #666; flex: none; }
 .detail-del:hover { color: #c0392b; border-color: #c0392b; }
+
+/* Sketch zoom */
+#view-sketch { position: relative; }
+.sketch { touch-action: none; overflow: hidden; cursor: zoom-in; }
+.sketch.zoomed { cursor: grab; } .sketch.zoomed:active { cursor: grabbing; }
