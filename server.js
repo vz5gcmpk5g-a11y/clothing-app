@@ -30,7 +30,7 @@ const SPEC_SCHEMA = obj({
   hemFinish: en(ENUMS.hemFinish), waistband: en(ENUMS.waistband),
   sleeveStyle: en(ENUMS.sleeveStyle), hemShape: en(ENUMS.hemShape), pleats: en(ENUMS.pleats), hoodStyle: en(ENUMS.hoodStyle), hoodPanels: en(ENUMS.hoodPanels), stitchColor: str,
   graphics: { type: 'array', items: obj({ id: str, text: str, view: en(['front', 'back']), x: num, y: num, size: num, color: str }) },
-  details: { type: 'array', items: obj({ id: str, type: str, name: str, view: str, area: str, side: str, points: { type: 'array', items: num }, x: num, y: num, w: num, h: num, rotation: num, color: str, finish: str, shape: str }) },
+  details: str,
   measurements: obj(Object.fromEntries(Object.keys(POMS).map(k => [k, num]))),
   constructionNotes: { type: 'array', items: str },
   extraTrims: { type: 'array', items: obj({ item: str, spec: str, color: str, placement: str }) },
@@ -53,7 +53,7 @@ Rules:
 - hoodStyle (only matters when hood is true): drawcord = classic hood with eyelets and cords; plain = classic hood without cords; crossover = front edges overlap at the neck; scuba = high funnel front that covers the chin. hoodPanels: 3-panel (centre strip) or 2-panel (centre seam). Leave both unchanged when there is no hood.
 - colorMain/colorTrim are hex colours like #1f2a44. stitchColor is a hex colour for contrast topstitching, or "" for tonal thread.
 - graphics: printed text elements on the garment (the designer can also drag them in the app, so keep existing ones exactly as they are unless asked to change them). Each has id (keep existing ids; any short new id for a new one), text, view (front/back), x and y in cm on the flat garment (x from the centre line, positive = right as you look at that view; y down from the top edge: HPS for tops and dresses, waist edge for bottoms and skirts), size (letter height in cm) and color (hex, or "" to contrast automatically with the fabric). Typical chest print: x 0, y about armholeDepth - 3, size 3 to 5. Left chest logo: x about chestWidth * 0.22, size about 2. Keep the text inside the garment.
-- details: the free detail layer. Use it for EVERY design element the fixed options cannot express (colour blocking, contrast yokes and side panels, stripes, piping lines, princess or panel seams, decorative stitching, elbow or knee patches, badges, labels, extra zips, zip pockets, snaps, rivets, eyelets), so designs do not come out generic. It is drawn on the sketch and listed in the tech pack. Keep existing details exactly as they are unless asked to change them; give each a short factory name; up to 30.
+- details: the free detail layer, written as a STRING that contains a JSON array ("[]" when there are none). Each item is an object with all of these keys: id, type, name, view, area, side, points, x, y, w, h, rotation, color, finish, shape. Use it for EVERY design element the fixed options cannot express (colour blocking, contrast yokes and side panels, stripes, piping lines, princess or panel seams, decorative stitching, elbow or knee patches, badges, labels, extra zips, zip pockets, snaps, rivets, eyelets), so designs do not come out generic. It is drawn on the sketch and listed in the tech pack. Keep existing details exactly as they are unless asked to change them; give each a short factory name; up to 30.
   Coordinates are cm on the flat garment. On the body (and hood): x from the centre line, positive = the wearer's left (the right-hand side of the front view; the back view is mirrored for you), y down from the top edge (HPS for tops and dresses, waist edge for bottoms and skirts). Landmarks for tops: shoulder point (shoulderWidth/2, 4), armpit (chestWidth/2, armholeDepth), hem y = bodyLength, hood top y = -hoodHeight. For bottoms: crotch at (0, rise), hem y = bodyLength. On sleeves (area "sleeves"): x = cm down the sleeve from the shoulder point toward the cuff, y = cm across the sleeve from its top (outer) edge toward the underarm.
   side: "both" = draw as given and mirrored on the other side (describe it on the wearer's left, x >= 0; for sleeves = both sleeves); "center" = draw exactly as given (things that cross the centre line); "left"/"right" = that side or sleeve only (still describe it with x >= 0). view: front, back or both. area: body, sleeves or hood (bottoms and skirts: always body).
   points is a flat list of numbers: x1, y1, x2, y2, ... Use exactly these words: type panel | band | edge-stripe | line | patch | zip | trim; view front | back | both; area body | sleeves | hood; side both | center | left | right; finish seam | topstitch | twin-needle | coverstitch | none; shape rect | rounded | ellipse | button | snap | eyelet | rivet.
@@ -80,6 +80,9 @@ async function designWithClaude(messages, spec) {
   if (response.stop_reason === 'max_tokens') throw new Error('The AI response was cut off.');
   const text = response.content.filter(b => b.type === 'text').map(b => b.text).join('');
   const out = JSON.parse(text);
+  // details come back as a JSON string (keeps the response format small); keep the old ones if it does not parse
+  try { const d = JSON.parse(out.spec.details || '[]'); out.spec.details = Array.isArray(d) ? d : []; }
+  catch { out.spec.details = spec?.details || []; }
   return { reply: out.reply, changes: out.changes, spec: ensureFitShows(spec, normalize(out.spec)), engine: 'claude' };
 }
 
