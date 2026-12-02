@@ -3,6 +3,7 @@
 // measurements (flat width W -> circumference 2W).
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { group } from '/shared/spec.js';
 
 const DEPTH = 0.68;                         // body depth / width ratio
@@ -469,7 +470,7 @@ export function create3D(container) {
     const size = box.getSize(new THREE.Vector3());
     lastSize = size;
     const shadow = new THREE.Mesh(new THREE.PlaneGeometry(b.width * 1.6, b.width * 1.0), new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false }));
-    shadow.rotation.x = -Math.PI / 2; shadow.position.y = b.bottom - 4; garment.add(shadow);
+    shadow.rotation.x = -Math.PI / 2; shadow.position.y = b.bottom - 4; shadow.userData.shadow = true; garment.add(shadow);
     scene.add(garment);
     const cy = (box.max.y + b.bottom) / 2, h = box.max.y - b.bottom;
     controls.target.set(0, cy, 0);
@@ -484,8 +485,36 @@ export function create3D(container) {
   function frame() { controls.update(); renderer.render(scene, camera); requestAnimationFrame(frame); }
   resize(); frame();
 
+  // Realistic AI-generated model (GLB). Scaled to the garment's real height and
+  // centred where the parametric preview was, which stays hidden underneath.
+  let real = null, paramSize = null;
+  function clearReal() {
+    if (!real) return;
+    scene.remove(real);
+    real.traverse(o => { o.geometry?.dispose(); [].concat(o.material || []).forEach(mm => { mm.map?.dispose(); mm.dispose(); }); });
+    real = null;
+    if (paramSize) { lastSize = paramSize; paramSize = null; }
+  }
+  async function showGLB(url, height) {
+    const gltf = await new GLTFLoader().loadAsync(url);
+    clearReal();
+    real = gltf.scene;
+    const box = new THREE.Box3().setFromObject(real), size = box.getSize(new THREE.Vector3());
+    const k = (height || lastSize.y) / (size.y || 1);
+    real.scale.setScalar(k);
+    const c = box.getCenter(new THREE.Vector3()).multiplyScalar(k);
+    real.position.set(controls.target.x - c.x, controls.target.y - c.y, controls.target.z - c.z);
+    real.traverse(o => { if (o.isMesh) { [].concat(o.material).forEach(mm => { if (mm.map) mm.map.colorSpace = THREE.SRGBColorSpace; mm.side = THREE.DoubleSide; }); } });
+    if (garment) garment.children.forEach(ch => { ch.visible = ch.userData.shadow === true; });
+    scene.add(real);
+    paramSize = lastSize; lastSize = size.multiplyScalar(k);
+  }
+  function showParametric() { clearReal(); if (garment) garment.children.forEach(ch => { ch.visible = true; }); }
+
   return {
-    update,
+    update(spec) { clearReal(); update(spec); },
+    showGLB, showParametric,
+    get isReal() { return !!real; },
     resetView() { first = true; },
     snapshot(angle = 0.5, w = 480, h = 640) {
       const saved = camera.position.clone(), savedAspect = camera.aspect;

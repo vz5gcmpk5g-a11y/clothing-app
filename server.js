@@ -3,7 +3,9 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Anthropic from '@anthropic-ai/sdk';
+import { Readable } from 'node:stream';
 import { ENUMS, POMS, CATEGORIES, normalize, parseRequest, defaultSpec } from './shared/spec.js';
+import { hasFal, startRender, getJob, allowedAsset } from './render.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 3000;
@@ -26,6 +28,7 @@ const SPEC_SCHEMA = obj({
   neckline: en(ENUMS.neckline), sleeve: en(ENUMS.sleeve), closure: en(ENUMS.closure),
   pocket: en(ENUMS.pocket), hood: { type: 'boolean' }, cuffs: en(ENUMS.cuffs),
   hemFinish: en(ENUMS.hemFinish), waistband: en(ENUMS.waistband),
+  sleeveStyle: en(ENUMS.sleeveStyle), hemShape: en(ENUMS.hemShape), pleats: en(ENUMS.pleats), stitchColor: str,
   graphicText: str, graphicPlacement: en(ENUMS.graphicPlacement),
   measurements: obj(Object.fromEntries(Object.keys(POMS).map(k => [k, num]))),
   constructionNotes: { type: 'array', items: str },
@@ -45,7 +48,7 @@ Rules:
 - Set measurements that do not apply to the category to 0. Categories: ${Object.entries(CATEGORIES).map(([k, c]) => `${k} (${c.group})`).join(', ')}.
 - For bottoms, bodyLength = rise + inseam - 2 (outseam). For dresses, waistLength is HPS to waist seam.
 - "3 cm shorter" means subtract 3 from the current value. Convert inches to cm. Use realistic industry measurements when the designer is vague ("cropped", "oversized", "midi").
-- colorMain/colorTrim are hex colours like #1f2a44.
+- colorMain/colorTrim are hex colours like #1f2a44. stitchColor is a hex colour for contrast topstitching, or "" for tonal thread.
 - constructionNotes: concise factory instructions (seam types, stitch, finishes) for anything specific to this design, especially details the drawing cannot show. extraTrims: trims beyond the obvious (main fabric, rib, zips, buttons, labels and thread are added automatically).
 - reply: one or two friendly sentences to the designer saying what you changed. If the request is ambiguous, make a sensible choice and mention it. changes: short bullet list of changes, e.g. "Sleeve length: 62 -> 59 cm".`;
 
@@ -104,10 +107,10 @@ async function serveStatic(req, res) {
   res.writeHead(404); res.end('Not found');
 }
 
-function readJson(req) {
+function readJson(req, limit = 1e6) {
   return new Promise((resolve, reject) => {
     let body = '';
-    req.on('data', c => { body += c; if (body.length > 1e6) req.destroy(); });
+    req.on('data', c => { body += c; if (body.length > limit) req.destroy(); });
     req.on('end', () => { try { resolve(JSON.parse(body || '{}')); } catch (e) { reject(e); } });
   });
 }
@@ -116,7 +119,7 @@ const send = (res, code, obj) => { res.writeHead(code, { 'content-type': 'applic
 
 http.createServer(async (req, res) => {
   try {
-    if (req.method === 'GET' && req.url === '/api/status') return send(res, 200, { engine: hasKey ? 'claude' : 'offline', model: hasKey ? MODEL : null });
+    if (req.method === 'GET' && req.url === '/api/status') return send(res, 200, { engine: hasKey ? 'claude' : 'offline', model: hasKey ? MODEL : null, realistic: hasFal });
     if (req.method === 'POST' && req.url === '/api/design') {
       const { messages = [], spec = null } = await readJson(req);
       if (!messages.length) return send(res, 400, { error: 'No message' });
@@ -131,10 +134,32 @@ http.createServer(async (req, res) => {
       }
       return send(res, 200, designOffline(messages, spec));
     }
+    if (req.method === 'POST' && req.url === '/api/render') {
+      if (!hasFal) return send(res, 503, { error: 'Realistic rendering needs a FAL_KEY on the server.' });
+      const { spec, front, back } = await readJson(req, 12e6);
+      if (!spec || !/^data:image\/(png|jpeg);base64,/.test(front || '')) return send(res, 400, { error: 'Missing sketch image' });
+      const job = startRender({ spec: normalize(spec), front, back: /^data:image\//.test(back || '') ? back : null });
+      return send(res, 200, { id: job.id });
+    }
+    const jm = req.method === 'GET' && req.url.match(/^\/api\/render\/([\w-]+)$/);
+    if (jm) {
+      const job = getJob(jm[1]);
+      if (!job) return send(res, 404, { error: 'Render job not found (the server may have restarted).' });
+      const { stage, photos, glb, error } = job;
+      return send(res, 200, { stage, photos, glb, error });
+    }
+    if (req.method === 'GET' && req.url.startsWith('/api/asset?')) {
+      const u = new URL(req.url, 'http://x').searchParams.get('u');
+      if (!allowedAsset(u)) return send(res, 400, { error: 'Not an allowed asset URL' });
+      const r = await fetch(u);
+      if (!r.ok || !r.body) return send(res, 502, { error: `Asset fetch failed: ${r.status}` });
+      res.writeHead(200, { 'content-type': r.headers.get('content-type') || 'application/octet-stream', 'cache-control': 'public, max-age=86400' });
+      return Readable.fromWeb(r.body).pipe(res);
+    }
     if (req.method === 'GET') return serveStatic(req, res);
     res.writeHead(405); res.end();
   } catch (e) {
     console.error(e);
     send(res, 500, { error: e.message });
   }
-}).listen(PORT, () => console.log(`Garment Studio on http://localhost:${PORT}  (engine: ${hasKey ? MODEL : 'offline parser'})`));
+}).listen(PORT, () => console.log(`Garment Studio on http://localhost:${PORT}  (engine: ${hasKey ? MODEL : 'offline parser'}, realistic renders: ${hasFal ? 'fal.ai' : 'off'})`));

@@ -28,13 +28,22 @@ With a key set, Claude interprets each request and updates the garment spec, so 
 
 Optional: `CLAUDE_MODEL` (default `claude-opus-5-5`), `PORT` (default 3000).
 
+### Realistic renders (fal.ai)
+
+Set `FAL_KEY` (from fal.ai) to enable **Make it realistic** in the 3D tab. It turns the finished flat sketch into photo-real front and back product shots, then turns the front shot into a textured 3D model you can rotate (about 1–2 minutes). The tech pack then uses the photo-real shots. The quick parametric 3D stays available as a preview.
+
+Models are tried in order, and you can override them with comma-separated lists:
+- `FAL_IMAGE_MODEL`, default `fal-ai/nano-banana-pro/edit,fal-ai/nano-banana/edit,fal-ai/flux-pro/kontext`
+- `FAL_3D_MODEL`, default `fal-ai/hunyuan3d-v21,fal-ai/hunyuan3d/v2,fal-ai/trellis`
+
 ## Supported garments
 
 T-shirt, long-sleeve tee, sweatshirt, hoodie, shirt, jacket, dress, trousers, shorts, skirt.
 
 ## Files
 
-- `server.js`: web server and `/api/design` (Claude, with offline fallback)
+- `server.js`: web server and `/api/design` (Claude, with offline fallback), `/api/render` and `/api/asset`
+- `render.js`: fal.ai pipeline, sketch to photo-real shots to textured 3D model
 - `shared/spec.js`: garment data model, size grading, bill of materials, offline parser
 - `public/sketch.js`: parametric flat sketch (SVG)
 - `public/three-view.js`: 3D model (three.js)

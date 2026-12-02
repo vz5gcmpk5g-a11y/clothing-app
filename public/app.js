@@ -10,6 +10,11 @@ let state = load() || { spec: null, messages: [], revisions: [] };
 let tab = 'sketch';
 let busy = false;
 const three = create3D($('#three'));
+let realEnabled = false, realMode = 'real', polling = false, shownGlb = null;
+const asset = u => `/api/asset?u=${encodeURIComponent(u)}`;
+const specKey = s => JSON.stringify({ ...s, name: '', styleNumber: '', season: '', constructionNotes: [] });
+const currentReal = () => state.spec && state.real && state.real.key === specKey(state.spec) ? state.real : null;
+
 
 function load() { try { return JSON.parse(localStorage.getItem(STORE)); } catch { return null; } }
 function save() { try { localStorage.setItem(STORE, JSON.stringify(state)); } catch { /* storage full or blocked */ } }
@@ -103,6 +108,7 @@ function renderAll(prev) {
   }
   renderSketch();
   three.update(s);
+  renderReal();
   renderPanel(prev);
   if (tab === 'techpack') renderTechTab();
 }
@@ -113,6 +119,8 @@ function renderSketch() {
 }
 
 function snapshots() {
+  const r = currentReal();
+  if (r?.photos?.front) return [r.photos.front, r.photos.back].filter(Boolean).map(asset);
   return [three.snapshot(0.55, 480, 640), three.snapshot(Math.PI + 0.55, 480, 640)];
 }
 
@@ -221,7 +229,7 @@ $('#undoBtn').onclick = () => {
 };
 $('#newBtn').onclick = () => {
   if (state.spec && !confirm('Start a new design? The current one will be cleared.')) return;
-  state = { spec: null, messages: [], revisions: [] }; save(); three.resetView(); renderAll(); renderChat();
+  state = { spec: null, messages: [], revisions: [] }; save(); renderReal(); three.resetView(); renderAll(); renderChat();
 };
 $('#pdfBtn').onclick = () => {
   if (!state.spec) return alert('Describe a garment first.');
@@ -231,6 +239,7 @@ $('#pdfBtn').onclick = () => {
 };
 
 fetch('/api/status').then(r => r.json()).then(s => {
+  realEnabled = !!s.realistic; renderReal(); if (state.real?.id && !state.real.glb && !state.real.error) pollReal();
   const el = $('#engine');
   el.textContent = s.engine === 'claude' ? `AI: ${s.model}` : 'Offline mode (no AI key)';
   el.classList.toggle('ai', s.engine === 'claude');
@@ -240,3 +249,84 @@ fetch('/api/status').then(r => r.json()).then(s => {
 setTab('sketch');
 renderAll();
 renderChat();
+
+// ---------------------------------------------------------------------------
+// Realistic AI render: sketch -> photo-real product shots -> textured 3D model
+// ---------------------------------------------------------------------------
+
+async function sketchPng(spec, view) {
+  let svg = renderFlats(spec, { mode: 'color', dims: false, labels: false, views: [view] });
+  const [, , vw, vh] = svg.match(/viewBox="([^"]+)"/)[1].split(' ').map(Number);
+  const S = 1024, k = S * 0.86 / Math.max(vw, vh);
+  svg = svg.replace('width="100%" height="100%"', `width="${vw * k}" height="${vh * k}"`);
+  const img = new Image();
+  img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  await img.decode();
+  const c = document.createElement('canvas'); c.width = c.height = S;
+  const g = c.getContext('2d'); g.fillStyle = '#ffffff'; g.fillRect(0, 0, S, S);
+  g.drawImage(img, (S - vw * k) / 2, (S - vh * k) / 2, vw * k, vh * k);
+  return c.toDataURL('image/png');
+}
+
+async function startReal() {
+  if (!state.spec || polling) return;
+  const spec = state.spec;
+  state.real = { key: specKey(spec), id: null, photos: {}, glb: null, error: null, stage: 'photo' };
+  renderReal();
+  try {
+    const [front, back] = await Promise.all([sketchPng(spec, 'front'), sketchPng(spec, 'back')]);
+    const r = await fetch('/api/render', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ spec, front, back }) });
+    const out = await r.json();
+    if (!r.ok) throw new Error(out.error || r.statusText);
+    state.real.id = out.id; save();
+    realMode = 'real';
+    pollReal();
+  } catch (e) { state.real.error = e.message; state.real.stage = 'error'; save(); renderReal(); }
+}
+
+async function pollReal() {
+  if (polling) return;
+  polling = true;
+  const job = state.real;
+  try {
+    while (job === state.real && !job.glb && !job.error) {
+      const r = await fetch(`/api/render/${job.id}`);
+      const out = await r.json();
+      if (!r.ok) { job.error = out.error || r.statusText; break; }
+      Object.assign(job, { stage: out.stage, photos: out.photos || {}, glb: out.glb, error: out.error });
+      save(); renderReal();
+      if (out.stage === 'done' || out.stage === 'error') break;
+      await new Promise(res => setTimeout(res, 3000));
+    }
+  } catch (e) { job.error = e.message; }
+  polling = false; save(); renderReal();
+}
+
+function renderReal() {
+  const btn = $('#realBtn'), st = $('#realStatus'), seg = $('#realSeg'), ph = $('#realPhotos');
+  const r = currentReal();
+  const busyNow = r && !r.glb && !r.error;
+  btn.hidden = !state.spec;
+  btn.disabled = !realEnabled || !!busyNow;
+  btn.title = realEnabled ? 'Generate photo-real product shots and a realistic 3D model with AI (about 1-2 minutes)' : 'Add a FAL_KEY in the Render dashboard to enable realistic renders';
+  btn.textContent = r?.glb ? '↻ Regenerate' : '✨ Make it realistic';
+  const spin = '<span class="spin"></span>';
+  st.innerHTML = !state.spec ? '' : !realEnabled ? 'Realistic renders need a FAL_KEY on the server'
+    : busyNow ? (r.stage === 'mesh' ? `${spin}Building the realistic 3D model… about 1–2 min` : `${spin}Rendering photo-real views… about 20 s`)
+    : r?.error ? `Couldn't finish: ${r.error.slice(0, 160)}`
+    : state.real && !r && state.real.glb ? 'Design changed since the last realistic render' : '';
+  ph.innerHTML = r ? ['front', 'back'].filter(v => r.photos?.[v]).map(v => `<img src="${asset(r.photos[v])}" alt="${v} photo" title="${v} - click to enlarge">`).join('') : '';
+  for (const img of ph.querySelectorAll('img')) img.onclick = () => { const z = $('#photoZoom'); z.innerHTML = `<img src="${img.src}">`; z.hidden = false; };
+  seg.hidden = !r?.glb;
+  for (const b of seg.querySelectorAll('button')) b.classList.toggle('on', b.dataset.mode === realMode);
+  const want = r?.glb && realMode === 'real' ? r.glb : null;
+  if (want !== shownGlb || (want && !three.isReal)) {
+    shownGlb = want;
+    if (want) three.showGLB(asset(want)).catch(e => { st.textContent = `Couldn't load the 3D model: ${e.message}`; shownGlb = null; three.showParametric(); });
+    else three.showParametric();
+  }
+}
+$('#realBtn').onclick = startReal;
+$('#photoZoom').onclick = () => { $('#photoZoom').hidden = true; };
+for (const b of document.querySelectorAll('#realSeg button')) b.onclick = () => { realMode = b.dataset.mode; renderReal(); };
+renderReal();

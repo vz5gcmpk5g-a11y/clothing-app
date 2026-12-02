@@ -41,7 +41,15 @@
         <span class="hint" data-for="3d">Drag to rotate · scroll to zoom</span>
       </nav>
       <section class="view active" id="view-sketch"><div id="sketch" class="sketch"></div></section>
-      <section class="view" id="view-3d"><div id="three" class="three"></div></section>
+      <section class="view" id="view-3d"><div id="three" class="three"></div>
+        <div class="real-bar" id="realBar">
+          <button class="primary" id="realBtn">✨ Make it realistic</button>
+          <div class="seg" id="realSeg" hidden><button data-mode="real" class="on">AI model</button><button data-mode="preview">Quick preview</button></div>
+          <span class="real-status" id="realStatus"></span>
+        </div>
+        <div class="real-photos" id="realPhotos"></div>
+        <div class="photo-zoom" id="photoZoom" hidden></div>
+      </section>
       <section class="view" id="view-techpack"><div id="techpack" class="techpack"></div></section>
       <div class="loading" id="loading"><span></span>Redrawing…</div>
     </main>
