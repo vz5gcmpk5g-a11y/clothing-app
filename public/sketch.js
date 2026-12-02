@@ -101,7 +101,7 @@ class Canvas {
     this.stW = spec.stitchColor ? 0.17 : 0.13;
     this.metal = '#a9a9a9';
     this.minX = Infinity; this.maxX = -Infinity; this.minY = Infinity; this.maxY = -Infinity;
-    this.geo = { sleeves: [] };          // shapes the free detail layer clips to
+    this.geo = { sleeves: [], focus: {} };          // shapes the free detail layer clips to
   }
   // Marks where colour panels for an area go: above its base fabric, below its stitching and trims.
   slot(name) { this.out.push(`<!--slot:${name}-->`); }
@@ -221,6 +221,8 @@ function drawTop(c, spec, view, codes, dims) {
     const wMid = Math.max(full, wA * 0.5 + full * 0.5 + (longSleeve ? 1.6 : 0));
     const uCtl = add(add(spR, d, aA + (aG - aA) * 0.42), n, wMid);
     underArm = t => qpts(apR, uCtl, g2, 20)[Math.round(t * 20)];   // point along the underarm edge
+    { const mid = add(add(e1, d, -Math.max(cuffLen, 3) * 0.9), n, m.sleeveOpening / 2), r = Math.max(m.sleeveOpening, 12) * 0.5 + 6;
+      c.geo.focus.cuff = { x: mid.x - r, y: mid.y - r, w: r * 2, h: r * 2 }; }
     for (const s of [1, -1]) {
       const T = p => P(p.x * s, p.y);
       const pts = [spR, e1, e2, apR].map(T);
@@ -327,6 +329,20 @@ function drawTop(c, spec, view, codes, dims) {
   b += ` L ${pt(mir(hpsR))} ${poly(neckEdge).replace(/^M [^L]*/, '')} Z`;
   c.panel(b);
   c.geo.body = b; c.geo.edge = splinePts(hemBand ? [apR, wR, bR, P(hR.x, bl - hemBand), hR] : [apR, wR, hR]);
+  {
+    const F = c.geo.focus, sq = (cx, cy, r) => ({ x: cx - r, y: cy - r, w: r * 2, h: r * 2 });
+    if (spec.hood) { const hw = Math.max(m.neckWidth + 13, 30) / 2 + 4, top = -(m.hoodHeight || 34) - 3, hh = (front ? m.frontNeckDrop : 3) + 12 - top, r = Math.max(hw, hh / 2); F.neck = sq(0, top + hh / 2, r); }
+    else { const r = m.neckWidth / 2 + 7; F.neck = sq(0, r - 5, r); }
+    F.hem = sq(hR.x - 9, bl - 9, 13);
+    if (front && spec.closure !== 'none') F.closure = sq(0, m.frontNeckDrop + 11, 14);
+    if (front) {
+      const hb = hemBand;
+      if (spec.pocket === 'kangaroo') { const bottom = bl - hb - (hb ? 0 : 2.5), wb2 = Math.min(40, m.hemWidth * 0.74), H = Math.min(21, Math.max(16, bl * 0.27)); F.pocket = sq(wb2 / 4, bottom - H / 2, Math.max(wb2 / 4 + 4, H / 2 + 4)); }
+      else if (spec.pocket === 'welt') F.pocket = sq(m.hemWidth * 0.27, bl - hb - 14, 12);
+      else if (spec.pocket === 'chest-patch') F.pocket = sq(m.chestWidth * 0.12 + 7, m.armholeDepth + 5, 10);
+      else if (spec.pocket === 'patch' || spec.pocket === 'cargo') F.pocket = sq(m.hemWidth * 0.12 + 7, bl - hb - 13.5, 11.5);
+    }
+  }
   c.slot('body');
 
   // ---- Armhole / raglan / dropped-shoulder seams ----
@@ -738,6 +754,14 @@ function drawBottom(c, spec, view, codes, dims) {
   const d = `M ${pt(mir(wR))} L ${pt(wR)}` + spline(outer) + ` L ${pt(hiR)} Q ${pt(P(gap * 0.6 + 0.2, m.rise + (bl - m.rise) * 0.3))} ${pt(P(0, m.rise))} Q ${pt(P(-gap * 0.6 - 0.2, m.rise + (bl - m.rise) * 0.3))} ${pt(mir(hiR))} L ${pt(mir(hoR))}` + spline([...outer].reverse().map(mir)) + ' Z';
   c.panel(d);
   c.geo.body = d; c.geo.edge = splinePts(outer);
+  {
+    const F = c.geo.focus, sq = (cx, cy, r) => ({ x: cx - r, y: cy - r, w: r * 2, h: r * 2 });
+    const r = Math.min(m.waistWidth / 2 + 3, 17);
+    F.waist = sq(front ? 0 : 0, r - 3, r);
+    if (spec.pocket !== 'none') F.pocket = front ? sq(m.hipWidth / 2 - 9, 11, 13) : sq(m.hipWidth / 4, 13, 12);
+    if (front && spec.pocket === 'cargo' && m.rise + 25 < bl - 4) F.cargo = sq(outerRise - 8.5, m.rise + 13.5, 12.5);
+    F.hem = sq((hiR.x + hoR.x) / 2, bl - 8, Math.max(m.legOpening / 2 + 3, 11));
+  }
   c.slot('body');
 
   // outseam topstitch (denim / chinos) and leg drape folds
@@ -1016,6 +1040,12 @@ function drawSkirt(c, spec, view, codes, dims) {
   c.track(wR, mir(wR), hR, heR, mir(heR), P(0, bl + dip));
   c.panel(`M ${pt(mir(wR))} L ${pt(wR)} Q ${pt(P(hR.x + 0.3, hipY * 0.5))} ${pt(hR)} L ${pt(heR)} Q ${pt(P(0, bl + dip * 2))} ${pt(mir(heR))} L ${pt(mir(hR))} Q ${pt(P(-hR.x - 0.3, hipY * 0.5))} ${pt(mir(wR))} Z`);
   c.geo.body = c.out[c.out.length - (c.line_ ? 1 : 3)].match(/d="([^"]*)"/)[1]; c.geo.edge = [...qpts(wR, P(hR.x + 0.3, hipY * 0.5), hR, 8), heR];
+  {
+    const F = c.geo.focus, sq = (cx, cy, r) => ({ x: cx - r, y: cy - r, w: r * 2, h: r * 2 });
+    F.waist = sq(m.waistWidth / 4, 9, Math.min(m.waistWidth / 4 + 4, 14));
+    F.hem = sq(heR.x - 9, bl - 8, 13);
+    if (front && spec.pocket === 'side-seam') F.pocket = sq(m.hipWidth / 2 - 8, 13, 12);
+  }
   c.slot('body');
   const wbR = P(m.waistWidth / 2 + 0.2, wb);
   c.path(`M ${pt(mir(wR))} L ${pt(wR)} L ${pt(wbR)} L ${pt(mir(wbR))} Z`, { fill: c.trim, w: 0.24 });
@@ -1092,4 +1122,33 @@ export function renderFlats(spec, { mode = 'color', dims = true, labels = true, 
   });
   const W = x - gapX;
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 ${f2(minY)} ${f2(W)} ${f2(maxY - minY)}" preserveAspectRatio="xMidYMid meet" width="100%" height="100%">${parts.join('')}</svg>`;
+}
+
+// ---------------------------------------------------------------------------
+// Close-up views for the tech pack: the same line drawing, cropped and enlarged
+// on one construction area (neck or hood, cuff, pocket, hem, waistband ...).
+// Returns [{ key, view, svg }] for the areas this design has.
+export function renderCloseups(spec) {
+  const codes = {};
+  const g = group(spec);
+  const draw = view => {
+    const c = new Canvas(spec, 'line');
+    if (g === 'top' || g === 'dress') drawTop(c, spec, view, codes, false);
+    else if (g === 'bottom') drawBottom(c, spec, view, codes, false);
+    else drawSkirt(c, spec, view, codes, false);
+    return c;
+  };
+  const front = draw('front'), back = draw('back');
+  const want = g === 'top' || g === 'dress'
+    ? [['neck', front], ['closure', front], ['cuff', front], ['pocket', front], ['hem', front], ['neckBack', back]]
+    : [['waist', front], ['pocket', front], ['cargo', front], ['backPocket', back], ['hem', front]];
+  const out = [];
+  for (const [key, c] of want) {
+    const src = key === 'neckBack' ? 'neck' : key === 'backPocket' ? 'pocket' : key;
+    const f = c.geo.focus[src];
+    if (!f) continue;
+    if (key === 'neckBack' && !spec.hood) continue;
+    out.push({ key, view: c === front ? 'front' : 'back', svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${f2(f.x)} ${f2(f.y)} ${f2(f.w)} ${f2(f.h)}" preserveAspectRatio="xMidYMid slice" width="100%" height="100%">${c.out.join('')}</svg>` });
+  }
+  return out;
 }

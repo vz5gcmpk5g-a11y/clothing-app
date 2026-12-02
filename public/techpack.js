@@ -1,8 +1,9 @@
-import { CATEGORIES, SIZES, BASE_SIZE, gradedTable, billOfMaterials, defaultConstruction, graphicPlacementText, HOOD_STYLES, detailPlacementText } from '/shared/spec.js';
-import { renderFlats } from './sketch.js';
+import { CATEGORIES, SIZES, BASE_SIZE, gradedTable, billOfMaterials, defaultConstruction, graphicPlacementText, HOOD_STYLES, detailPlacementText, seamSpec, qualityDefaults, careDefault } from '/shared/spec.js';
+import { renderFlats, renderCloseups } from './sketch.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const cap = s => String(s).replace(/-/g, ' ').replace(/^./, c => c.toUpperCase());
+const slug = s => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
 
 export function renderTechPack(spec, { revisions = [], snapshots = [] } = {}) {
   const date = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
@@ -10,9 +11,41 @@ export function renderTechPack(spec, { revisions = [], snapshots = [] } = {}) {
   const table = gradedTable(spec);
   const bom = billOfMaterials(spec);
   const construction = [...defaultConstruction(spec), ...spec.constructionNotes];
+  const pack = spec.pack || {};
   const pages = [];
-  const total = 5;
-  const isTop = ['top', 'dress'].includes(CATEGORIES[spec.category].group);
+  const total = 7;
+  const g = CATEGORIES[spec.category].group;
+  const isTop = g === 'top' || g === 'dress';
+
+  // A field the user can type into. def = standard text (kept unless changed), ph = hint shown on screen while empty.
+  const ed = (key, def = '', ph = 'Add') => `<span class="tp-ed" contenteditable="plaintext-only" spellcheck="false" data-pack="${esc(key)}" data-def="${esc(def)}" data-ph="${esc(ph)}">${esc(pack[key] ?? def)}</span>`;
+
+  const header = title => `
+    <header class="tp-head">
+      <div class="tp-brand"><span class="tp-mark"></span>${ed('brand', '', 'Brand name')}</div>
+      <div class="tp-title">${esc(title)}</div>
+      <dl class="tp-meta">
+        <div><dt>Style</dt><dd>${esc(spec.name)}</dd></div>
+        <div><dt>Style no.</dt><dd>${esc(spec.styleNumber)}</dd></div>
+        <div><dt>Season</dt><dd>${esc(spec.season)}</dd></div>
+        <div><dt>Stage</dt><dd>${ed('stage', 'Proto', 'Stage')}</dd></div>
+        <div><dt>Base size</dt><dd>${BASE_SIZE}</dd></div>
+        <div><dt>Rev.</dt><dd>${rev}</dd></div>
+        <div><dt>Date</dt><dd>${date}</dd></div>
+      </dl>
+    </header>`;
+  const footer = n => `<footer class="tp-foot"><span>Confidential. All measurements in cm. Widths are flat measurements.</span><span>Page ${n} / ${total}</span></footer>`;
+  const tbl = (cls, head, rows) => `<table class="${cls}"><thead><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+
+  const features = [
+    ['Category', CATEGORIES[spec.category].label], ['Fit', cap(spec.fit)], ['Fabric', `${spec.fabric}, ${spec.gsm} gsm`],
+    spec.neckline !== 'none' && ['Neckline', cap(spec.neckline)], spec.hood && ['Hood', `${HOOD_STYLES[spec.hoodStyle]}, ${spec.hoodPanels}`],
+    spec.sleeve !== 'none' && ['Sleeve', cap(spec.sleeve)], spec.cuffs !== 'none' && ['Cuffs', cap(spec.cuffs)],
+    spec.closure !== 'none' && ['Closure', cap(spec.closure)], spec.pocket !== 'none' && ['Pockets', cap(spec.pocket)],
+    spec.waistband !== 'none' && ['Waistband', cap(spec.waistband)], ['Hem', cap(spec.hemFinish)],
+    ...(spec.details || []).map(e => ['Detail', `${e.name} - ${detailPlacementText(spec, e)}`]),
+    ...(spec.graphics || []).map(e => ['Artwork', `"${e.text}" - ${graphicPlacementText(spec, e)}`]),
+  ].filter(Boolean);
 
   // Every colour used in the design, in one list for the colourway block
   const colours = [];
@@ -26,50 +59,34 @@ export function renderTechPack(spec, { revisions = [], snapshots = [] } = {}) {
   for (const e of spec.details || []) addColour(e.color, e.name);
   for (const e of spec.graphics || []) addColour(e.color, 'Artwork');
   addColour(spec.stitchColor, 'Stitching');
-
-  const header = (title, n) => `
-    <header class="tp-head">
-      <div class="tp-brand"><span class="tp-mark"></span>GARMENT STUDIO</div>
-      <div class="tp-title">${esc(title)}</div>
-      <dl class="tp-meta">
-        <div><dt>Style</dt><dd>${esc(spec.name)}</dd></div>
-        <div><dt>Style no.</dt><dd>${esc(spec.styleNumber)}</dd></div>
-        <div><dt>Season</dt><dd>${esc(spec.season)}</dd></div>
-        <div><dt>Base size</dt><dd>${BASE_SIZE}</dd></div>
-        <div><dt>Rev.</dt><dd>${rev}</dd></div>
-        <div><dt>Date</dt><dd>${date}</dd></div>
-      </dl>
-    </header>`;
-  const footer = n => `<footer class="tp-foot"><span>Confidential. All measurements in cm. Widths are flat measurements.</span><span>Page ${n} / ${total}</span></footer>`;
-
-  const features = [
-    ['Category', CATEGORIES[spec.category].label], ['Fit', cap(spec.fit)], ['Fabric', `${spec.fabric}, ${spec.gsm} gsm`],
-    spec.neckline !== 'none' && ['Neckline', cap(spec.neckline)], spec.hood && ['Hood', `${HOOD_STYLES[spec.hoodStyle]}, ${spec.hoodPanels}`],
-    spec.sleeve !== 'none' && ['Sleeve', cap(spec.sleeve)], spec.cuffs !== 'none' && ['Cuffs', cap(spec.cuffs)],
-    spec.closure !== 'none' && ['Closure', cap(spec.closure)], spec.pocket !== 'none' && ['Pockets', cap(spec.pocket)],
-    spec.waistband !== 'none' && ['Waistband', cap(spec.waistband)], ['Hem', cap(spec.hemFinish)],
-    ...(spec.details || []).map(e => ['Detail', `${e.name} - ${detailPlacementText(spec, e)}`]),
-    ...(spec.graphics || []).map(e => ['Artwork', `"${e.text}" - ${graphicPlacementText(spec, e)}`]),
-  ].filter(Boolean);
+  const pantone = hex => pack['pantone.' + hex.toUpperCase()];
 
   // Page 1: overview
-  pages.push(`<section class="tp-page">${header('Design overview', 1)}
+  const info = [
+    ['Designer', ed('designer', '', 'Name')], ['Contact', ed('contact', '', 'Email or phone')],
+    ['Supplier', ed('supplier', '', 'Factory name')], ['Country of origin', ed('origin', '', 'Add')],
+    ['Order quantity', ed('qty', '', 'Total pieces')], ['Delivery', ed('delivery', '', 'Date / terms')],
+    ['Size range', ed('sizes', SIZES.join(', '))], ['Gender / age', ed('gender', 'Unisex adult')],
+  ];
+  pages.push(`<section class="tp-page">${header('Design overview')}
     <div class="tp-overview">
       <div class="tp-flats">${renderFlats(spec, { mode: 'color', dims: false })}</div>
       <aside class="tp-side">
         ${snapshots.length ? `<div class="tp-3d">${snapshots.map(s => `<img src="${s}" alt="Product photo">`).join('')}</div>` : ''}
+        <h4>Style information</h4>
+        <table class="tp-kv">${info.map(([k, v]) => `<tr><th>${k}</th><td>${v}</td></tr>`).join('')}</table>
         <h4>Key features</h4>
         <table class="tp-kv">${features.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join('')}</table>
-        <h4>Colourway</h4>
+        <h4>Colourway ${ed('colourway', '', 'Colourway name')}</h4>
         <div class="tp-swatches">
-          ${colours.map(c => `<div><span style="background:${c.hex}"></span>${esc(c.uses.join(', '))}<br><code>${c.hex}</code></div>`).join('')}
+          ${colours.map(c => `<div><span style="background:${c.hex}"></span>${esc(c.uses.join(', '))}<br><code>${c.hex}</code><br>${ed('pantone.' + c.hex, '', 'Pantone ref')}</div>`).join('')}
         </div>
-        <p class="tp-small">Colour codes are screen references. Match to the approved Pantone reference or lab dip before bulk.</p>
+        <p class="tp-small">Hex codes are screen references only. Match bulk to the Pantone reference and an approved lab dip.</p>
       </aside>
     </div>${footer(1)}</section>`);
 
   // Page 2: technical flats with callouts + construction
-  pages.push(`<section class="tp-page">${header('Technical flats and construction', 2)}
+  pages.push(`<section class="tp-page">${header('Technical flats and construction')}
     <div class="tp-tech">
       <div class="tp-flatcol"><div class="tp-flats line">${renderFlats(spec, { mode: 'line', dims: true })}</div><p class="tp-small">Black and white line drawing for construction. Grey areas are contrast panels and rib; see page 1 for colours.</p></div>
       <aside class="tp-side">
@@ -80,38 +97,67 @@ export function renderTechPack(spec, { revisions = [], snapshots = [] } = {}) {
       </aside>
     </div>${footer(2)}</section>`);
 
-  // Page 3: graded spec sheet
-  pages.push(`<section class="tp-page">${header('Measurement specification (graded)', 3)}
+  // Page 3: close-ups + stitch and seam specification
+  const knit = /jersey|fleece|rib|knit|interlock|pique/i.test(spec.fabric);
+  const cuTitle = {
+    neck: spec.hood ? 'Hood, front' : 'Neckline', neckBack: 'Hood, back', closure: 'Front closure', cuff: spec.cuffs === 'none' ? 'Sleeve hem' : 'Cuff',
+    pocket: 'Pocket', hem: g === 'bottom' ? 'Leg hem' : 'Hem', waist: 'Waistband' + (g === 'bottom' && spec.waistband === 'fitted' ? ' and fly' : ''), backPocket: 'Back pocket', cargo: 'Cargo pocket',
+  };
+  const cuNote = {
+    neck: spec.hood ? `${HOOD_STYLES[spec.hoodStyle]}; ${spec.hoodPanels}, self-lined. Neck seam covered with tape inside.` : spec.neckline === 'collar' ? 'Two-piece collar with stand, fused, 1 mm edge stitch; collar points symmetrical.' : `${cap(spec.neckline)} neckline${spec.neckline === 'crew' || spec.neckline === 'mock' ? ', rib band 2 cm finished, coverstitched 6 mm' : ''}.`,
+    neckBack: `${spec.hoodPanels === '2-panel' ? 'Centre seam' : 'Centre panel'} topstitched both sides. Hanger loop at centre back neck.`,
+    closure: { 'full-zip': 'Zip set behind facing, 6 mm edge stitch, zip ends bartacked.', 'half-zip': 'Zip 20 cm with facing and zip garage at the top.', buttons: 'Buttonholes vertical, evenly spaced; spare button on care label.', placket: 'Placket 3.5 x 14 cm, box stitch with cross at the base.' }[spec.closure] || '',
+    cuff: { rib: '1x1 rib 7 cm finished, joined in the round, seam at the sleeve seam.', hemmed: `Turn-up 2 cm, ${knit ? 'twin-needle coverstitch' : 'single-needle topstitch'}.`, 'button-cuff': 'Fused barrel cuff 6 cm, 1 button, sleeve placket 12 cm.', elastic: 'Enclosed elastic, stitched through.' }[spec.cuffs] || 'Clean finished sleeve opening.',
+    pocket: !isTop && spec.pocket !== 'patch' ? 'Slant hip pocket, opening 16 cm, bartack top and bottom, facing in self fabric.' : { kangaroo: 'Twin-needle openings, bartack at both ends of each mouth, bottom caught in hem seam.', welt: 'Single welt 15 x 2 cm, bartacked ends, pocket bag in lining fabric.', 'chest-patch': 'Patch pocket 11 x 12 cm, double-turned top, bartack top corners.', patch: 'Patch pocket, double-needle topstitch, bartack top corners.', cargo: 'Bellows pocket with flap and snap, bartack corners.', 'side-seam': 'Pocket opening 16 cm, bartack top and bottom, facing in self fabric.' }[spec.pocket] || 'Bartack at both ends of each opening.',
+    backPocket: 'Back pockets level and symmetrical; bartack at both ends of each opening.',
+    cargo: 'Bellows cargo pocket on the outseam, flap with snap, bartack corners.',
+    hem: spec.hemFinish === 'rib' ? '1x1 rib band 6 cm finished, body eased in evenly.' : `${cap(spec.hemFinish)} hem${spec.hemShape && spec.hemShape !== 'straight' ? `, ${spec.hemShape}` : ''}; even width, no twisting.`,
+    waist: { fitted: 'Fused waistband 4 cm, 1 button, 5 belt loops bartacked top and bottom.', elastic: 'Enclosed 4 cm elastic, 3 rows of stitching through.', drawcord: 'Enclosed elastic with drawcord through 2 eyelets, cord ends finished.' }[spec.waistband] || 'Clean faced waist.',
+  };
+  const closeups = renderCloseups(spec).slice(0, 6);
+  const seams = seamSpec(spec);
+  pages.push(`<section class="tp-page">${header('Detail views and stitch specification')}
+    <div class="tp-closeups" style="grid-template-columns: repeat(${Math.max(4, closeups.length)}, 1fr)">
+      ${closeups.map((c, i) => `<figure><div class="tp-cu">${c.svg}</div><figcaption><b>${i + 1}. ${esc(cuTitle[c.key])}</b> <i>${c.view} view</i><br>${ed('cu.' + c.key, cuNote[c.key] || '')}</figcaption></figure>`).join('')}
+    </div>
+    <h4>Stitch and seam specification</h4>
+    ${tbl('tp-bom', ['Operation', 'Seam / finish', 'Stitch type (ISO 4915)', 'Stitches per inch', 'Seam allowance'], seams.map(r => [esc(r.op), esc(r.seam), esc(r.stitch), esc(r.spi), esc(r.sa)]))}
+    <p class="tp-small">Enlarged views are not to scale. Thread: ${ed('thread', 'poly-core, colour matched to fabric unless contrast stitching is specified')}. Needle size to suit the fabric; no needle holes or seam puckering accepted.</p>
+    ${footer(3)}</section>`);
+
+  // Page 4: graded spec sheet
+  pages.push(`<section class="tp-page">${header('Measurement specification (graded)')}
     <table class="tp-spec">
       <thead><tr><th>POM</th><th>Description</th><th>How to measure</th><th>Tol. ±</th>${SIZES.map(s => `<th class="${s === BASE_SIZE ? 'base' : ''}">${s}</th>`).join('')}</tr></thead>
       <tbody>${table.map(r => `<tr><td class="code">${r.code}</td><td>${esc(r.label)}</td><td class="how">${esc(r.how)}</td><td>${r.tol}</td>${r.values.map((v, i) => `<td class="num ${SIZES[i] === BASE_SIZE ? 'base' : ''}">${v.toFixed(1)}</td>`).join('')}</tr>`).join('')}</tbody>
     </table>
-    <p class="tp-small">Base size ${BASE_SIZE} is the sample size. Grade rules are applied per size step; please send a size set (S, M, XL) for fit approval before bulk production.</p>
-    ${footer(3)}</section>`);
-
-  // Page 4: BOM + revision history
-  pages.push(`<section class="tp-page">${header('Bill of materials and revisions', 4)}
-    <table class="tp-bom">
-      <thead><tr><th>#</th><th>Item</th><th>Description</th><th>Colour</th><th>Placement</th></tr></thead>
-      <tbody>${bom.map((b, i) => `<tr><td>${i + 1}</td><td>${esc(b.item)}</td><td>${esc(b.spec)}</td><td>${/^#/.test(b.color) ? `<span class="chip" style="background:${b.color}"></span>${b.color.toUpperCase()}` : esc(b.color)}</td><td>${esc(b.placement)}</td></tr>`).join('')}</tbody>
-    </table>
-    <h4>Revision history</h4>
-    <table class="tp-rev">
-      <thead><tr><th>Rev.</th><th>Date</th><th>Change</th></tr></thead>
-      <tbody>${(revisions.length ? revisions : [{ note: 'First draft', time: Date.now() }]).map((r, i) => `<tr><td>${i + 1}</td><td>${new Date(r.time).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</td><td>${esc(r.note)}</td></tr>`).join('')}</tbody>
-    </table>
+    <p class="tp-small">Base size ${BASE_SIZE} is the sample size. Letters match the callouts on page 2. Measure the garment laid flat and relaxed, without stretching. Grade rules are applied per size step; please send a size set (S, M, XL) for fit approval before bulk production.</p>
     ${footer(4)}</section>`);
 
-  // Page 5: artwork, labels, packing, approval
+  // Page 5: BOM + fabric and quality requirements
+  const colourCell = b => /^#/.test(b.color) ? `<span class="chip" style="background:${b.color}"></span>${b.color.toUpperCase()}${pantone(b.color) ? ` · ${esc(pantone(b.color))}` : ''}` : esc(b.color);
+  const quality = qualityDefaults(spec);
+  pages.push(`<section class="tp-page">${header('Bill of materials and quality')}
+    ${tbl('tp-bom', ['#', 'Item', 'Description', 'Colour', 'Placement', 'Supplier / ref.', 'Consumption'], bom.map((b, i) => { const k = slug(b.item + '-' + b.placement); return [i + 1, esc(b.item), esc(b.spec), colourCell(b), esc(b.placement), ed(`bom.${k}.ref`, '', 'Add'), ed(`bom.${k}.use`, '', 'Add')]; }))}
+    <h4>Fabric and quality requirements</h4>
+    <table class="tp-kv tp-req">
+      <tr><th>Fibre composition</th><td>${ed('composition', '', 'e.g. 80% cotton, 20% polyester')}</td></tr>
+      <tr><th>Finish / wash</th><td>${ed('finish', '', 'e.g. enzyme wash, brushed inside, garment dyed')}</td></tr>
+      ${quality.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${ed('q.' + slug(k), v)}</td></tr>`).join('')}
+      <tr><th>Care instructions</th><td>${ed('care', careDefault(spec))}</td></tr>
+    </table>
+    ${footer(5)}</section>`);
+
+  // Page 6: artwork, labels, packing, order quantities
   const art = [
-    ...(spec.graphics || []).map(e => ['Print', `"${e.text}"`, graphicPlacementText(spec, e), 'Screen print; artwork file and strike-off to be approved']),
-    ...(spec.details || []).filter(e => e.type === 'patch').map(e => ['Patch', e.name, detailPlacementText(spec, e), 'Sample to be approved']),
+    ...(spec.graphics || []).map(e => ['Print', `"${esc(e.text)}"`, esc(graphicPlacementText(spec, e)), ed(`art.${e.id}`, 'Screen print; artwork file and strike-off to be approved')]),
+    ...(spec.details || []).filter(e => e.type === 'patch').map(e => ['Patch', esc(e.name), esc(detailPlacementText(spec, e)), ed(`art.${e.id}`, 'Sample to be approved')]),
   ];
   const labels = [
-    ['Main label', 'Woven, 5 x 2 cm', isTop ? 'Centre back neck' : 'Centre back waistband, inside'],
-    ['Size label', 'Woven or printed', 'Next to main label'],
-    ['Care and content label', 'Printed satin: fibre content, care symbols, country of origin', isTop ? 'Wearer\'s left side seam, 10 cm above hem' : 'Inside waistband, wearer\'s left'],
-    ['Hangtag', 'Card with string, barcode sticker on back', isTop ? 'Through main label loop' : 'Through belt loop or waistband'],
+    ['main', 'Main label', 'Woven, 5 x 2 cm', isTop ? 'Centre back neck' : 'Centre back waistband, inside'],
+    ['size', 'Size label', 'Woven or printed', 'Next to main label'],
+    ['care', 'Care and content label', 'Printed satin: fibre content, care symbols, country of origin', isTop ? 'Wearer\'s left side seam, 10 cm above hem' : 'Inside waistband, wearer\'s left'],
+    ['hangtag', 'Hangtag', 'Card with string, barcode sticker on back', isTop ? 'Through main label loop' : 'Through belt loop or waistband'],
   ];
   const packing = [
     'Trim all loose threads; press or steam before folding.',
@@ -119,18 +165,33 @@ export function renderTechPack(spec, { revisions = [], snapshots = [] } = {}) {
     'One piece per recyclable polybag with size sticker and suffocation warning.',
     'Cartons packed by size and colour; carton marking to be confirmed on the order.',
   ];
-  const tbl = (head, rows) => `<table class="tp-bom"><thead><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
-  pages.push(`<section class="tp-page">${header('Artwork, labels, packing and approval', 5)}
-    ${art.length ? `<h4>Artwork and branding</h4>${tbl(['Type', 'Artwork', 'Placement', 'Notes'], art)}` : ''}
-    <h4>Labels</h4>${tbl(['Label', 'Description', 'Placement'], labels)}
-    <h4>Folding and packing</h4><ol class="tp-notes">${packing.map(n => `<li>${n}</li>`).join('')}</ol>
+  pages.push(`<section class="tp-page">${header('Artwork, labels, packing and order')}
+    ${art.length ? `<h4>Artwork and branding</h4>${tbl('tp-bom', ['Type', 'Artwork', 'Placement', 'Notes'], art)}` : ''}
+    <h4>Labels</h4>${tbl('tp-bom', ['Label', 'Description', 'Placement'], labels.map(([k, n, d, p]) => [n, ed(`label.${k}.desc`, d), ed(`label.${k}.place`, p)]))}
+    <h4>Folding and packing</h4><ol class="tp-notes">${packing.map((n, i) => `<li>${ed('pack.' + i, n)}</li>`).join('')}</ol>
+    <h4>Order quantity by size</h4>
+    <table class="tp-sign tp-qty"><thead><tr><th>Colourway</th>${SIZES.map(s => `<th>${s}</th>`).join('')}<th>Total</th></tr></thead>
+      <tbody><tr><td>${ed('colourway', '', 'Colourway name')}</td>${SIZES.map(s => `<td>${ed('qty.' + s, '', '-')}</td>`).join('')}<td>${ed('qty', '', '-')}</td></tr></tbody></table>
+    <h4>Shipping</h4>
+    <table class="tp-kv tp-req">
+      <tr><th>Ship to</th><td>${ed('shipto', '', 'Delivery address')}</td></tr>
+      <tr><th>Incoterm / method</th><td>${ed('incoterm', '', 'e.g. FOB, DDP; sea or air')}</td></tr>
+    </table>
+    ${footer(6)}</section>`);
+
+  // Page 7: sample plan, approval, revisions
+  pages.push(`<section class="tp-page">${header('Samples, approval and revisions')}
     <h4>Sample request</h4>
-    <p class="tp-small">Please send 1 proto sample in size ${BASE_SIZE} in the main colourway (available fabric of similar weight is fine for proto), then a size set after fit approval and a pre-production sample in final fabric, colour and trims before bulk.</p>
+    <p class="tp-small">${ed('samplereq', `Please send 1 proto sample in size ${BASE_SIZE} in the main colourway (available fabric of similar weight is fine for proto), then a size set after fit approval and a pre-production sample in final fabric, colour and trims before bulk.`)}</p>
     <h4>Sample comments and approval</h4>
     <table class="tp-sign"><thead><tr><th>Stage</th><th>Date received</th><th>Comments</th><th>Approved by</th></tr></thead>
       <tbody>${['Proto sample', 'Fit / size set', 'Pre-production', 'Lab dips and trims'].map(st => `<tr><td>${st}</td><td></td><td></td><td></td></tr>`).join('')}</tbody></table>
-    <p class="tp-small">Labels and packing above are the standard set-up and can be changed to the brand's own requirements.</p>
-    ${footer(5)}</section>`);
+    <h4>Revision history</h4>
+    <table class="tp-rev">
+      <thead><tr><th>Rev.</th><th>Date</th><th>Change</th></tr></thead>
+      <tbody>${(revisions.length ? revisions : [{ note: 'First draft', time: Date.now() }]).map((r, i) => `<tr><td>${i + 1}</td><td>${new Date(r.time).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</td><td>${esc(r.note)}</td></tr>`).join('')}</tbody>
+    </table>
+    ${footer(7)}</section>`);
 
   return pages.join('');
 }

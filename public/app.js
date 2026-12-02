@@ -117,7 +117,8 @@ async function send(text) {
 function applySpec(spec, note) {
   const prev = state.spec;
   state.spec = normalize(spec);
-  if (!prev) state.spec.name = uniqueName(state.spec.name);
+  if (prev && !Object.keys(state.spec.pack).length) state.spec.pack = { ...prev.pack };   // typed tech pack fields stay with the design
+  if (!prev) { state.spec.name = uniqueName(state.spec.name); state.spec.pack = { ...brandDefaults(), ...state.spec.pack }; }
   state.revisions.push({ spec: state.spec, note, time: Date.now() });
   if (state.revisions.length > 60) state.revisions.splice(0, state.revisions.length - 60);
   save();
@@ -152,10 +153,28 @@ function snapshots() {
   return r?.photos?.front ? [r.photos.front, r.photos.back].filter(Boolean).map(asset) : [];
 }
 
+// Brand-level fields are remembered for the next new design
+const BRAND_KEYS = ['brand', 'designer', 'contact', 'supplier'];
+function brandDefaults() { try { return JSON.parse(localStorage.getItem('garment-studio-brand')) || {}; } catch { return {}; } }
+function packEdit(el) {
+  if (!state.spec) return;
+  const key = el.dataset.pack, def = el.dataset.def || '', val = el.textContent.replace(/\s+/g, ' ').trim();
+  const pack = state.spec.pack || (state.spec.pack = {});
+  const before = pack[key];
+  if (val === def) delete pack[key]; else pack[key] = val;
+  if (pack[key] === before) return;
+  if (!val && def) el.textContent = def;        // cleared: the standard text comes back
+  for (const o of document.querySelectorAll('#techpack [data-pack]')) if (o !== el && o.dataset.pack === key) o.textContent = el.textContent;
+  if (BRAND_KEYS.includes(key)) { try { const b = brandDefaults(); if (val) b[key] = val; else delete b[key]; localStorage.setItem('garment-studio-brand', JSON.stringify(b)); } catch { /* blocked */ } }
+  save();
+}
+$('#techpack').addEventListener('focusout', e => { const el = e.target.closest?.('[data-pack]'); if (el) packEdit(el); });
+$('#techpack').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.closest?.('[data-pack]')) { e.preventDefault(); e.target.blur(); } });
+
 function renderTechTab() {
   if (!state.spec) { $('#techpack').innerHTML = ''; return; }
   const el = $('#techpack');
-  el.innerHTML = renderTechPack(state.spec, { revisions: state.revisions.slice(-14), snapshots: snapshots() });
+  el.innerHTML = '<p class="tp-hint">Click any field with a dotted underline to fill it in or change it. Changes are saved with the design and printed in the PDF.</p>' + renderTechPack(state.spec, { revisions: state.revisions.slice(-14), snapshots: snapshots() });
   fitTechPack();
 }
 function fitTechPack() {
@@ -262,7 +281,9 @@ $('#undoBtn').onclick = () => {
   if (state.revisions.length < 2) return;
   const prev = state.spec;
   const undone = state.revisions.pop();
+  const pk = state.spec?.pack;
   state.spec = state.revisions[state.revisions.length - 1].spec;
+  if (pk) state.spec.pack = pk;   // typed tech pack fields are not part of undo
   state.messages.push({ role: 'assistant', content: `Undid: ${undone.note}` });
   save(); renderAll(prev); renderChat();
 };

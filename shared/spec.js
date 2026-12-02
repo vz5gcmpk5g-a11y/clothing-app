@@ -205,6 +205,9 @@ export function normalize(s) {
       for (const k of ['rise', 'inseam', 'thighWidth', 'legOpening']) m[k] = 0;
     }
   }
+  // Tech pack fields the user typed in (brand, supplier, Pantone codes, label text ...): key -> text
+  spec.pack = Object.fromEntries(Object.entries(spec.pack && typeof spec.pack === 'object' ? spec.pack : {})
+    .filter(([k, v]) => typeof v === 'string' && k.length <= 80).slice(0, 150).map(([k, v]) => [k, v.slice(0, 400)]));
   spec.constructionNotes = Array.isArray(spec.constructionNotes) ? spec.constructionNotes.filter(Boolean) : [];
   spec.extraTrims = Array.isArray(spec.extraTrims) ? spec.extraTrims.filter(t => t && t.item) : [];
   spec.gsm = clamp(Math.round(Number(spec.gsm) || 180), 60, 700);
@@ -413,6 +416,58 @@ export function billOfMaterials(spec) {
   rows.push({ item: 'Thread', spec: 'Poly-core 40/2 (seams), 120 tex (topstitch)', color: 'Match main', placement: 'All seams' });
   for (const t of spec.extraTrims) rows.push({ item: t.item, spec: t.spec || '', color: t.color || '', placement: t.placement || '' });
   return rows;
+}
+
+// Stitch and seam specification, one row per sewing operation.
+// Stitch classes follow ISO 4915 (301 lockstitch, 401 chainstitch, 406 coverstitch, 504/514 overlock, 516 safety stitch).
+export function seamSpec(spec) {
+  const g = group(spec);
+  const knit = /jersey|fleece|rib|knit|interlock|pique|lycra|elastane|spandex/i.test(spec.fabric);
+  const denim = /denim/i.test(spec.fabric);
+  const rows = [];
+  const add = (op, seam, stitch, spi, sa) => rows.push({ op, seam, stitch, spi, sa });
+  if (knit) {
+    add('Main seams (shoulder, side, sleeve, inseam)', 'Superimposed, overlocked', '514 4-thread overlock', '12-14', '0.7 cm');
+    if (g === 'top' || g === 'dress') add('Shoulder reinforcement', 'Clear elastic or self tape caught in the seam', '514 4-thread overlock', '12-14', '0.7 cm');
+    add('Hems and cover seams', 'Turned hem, covered raw edge', '406 2-needle coverstitch, 6 mm gauge', '12-14', 'Hem depth as noted');
+    add('Rib bands and cuffs', 'Band joined in the round, stretched evenly', '514 4-thread overlock', '12-14', '0.7 cm');
+  } else if (denim) {
+    add('Inseam and yoke', 'Flat-felled (lap seam), 2 rows', '401 2-needle chainstitch', '8-9', '1.2 cm');
+    add('Outseam', 'Overlocked and pressed to the back, edge stitched at the hip', '516 5-thread safety stitch', '9-10', '1 cm');
+    add('Topstitching', 'Single and twin needle, 6 mm gauge', '301 lockstitch, tex 80-120 thread', '7-8', '-');
+    add('Hems', 'Double-turned 1.2 cm', '401 chainstitch', '8-9', '2.5 cm');
+  } else {
+    add('Main seams', g === 'bottom' || g === 'skirt' ? 'Overlocked and pressed, topstitched where shown' : 'French or flat-felled, clean inside', g === 'bottom' || g === 'skirt' ? '516 5-thread safety stitch' : '301 lockstitch', '11-12', '1 cm');
+    add('Topstitching and edge stitching', '1 mm edge stitch or 6 mm topstitch as drawn', '301 lockstitch', '10-11', '-');
+    add('Hems', 'Double-turned, clean finish', '301 lockstitch', '11-12', 'Hem depth as noted');
+  }
+  if (spec.closure === 'full-zip' || spec.closure === 'half-zip' || (g === 'bottom' && spec.waistband === 'fitted')) add('Zip setting', 'Zip tape fully enclosed, ends secured', '301 lockstitch', '10-11', '1 cm');
+  if (spec.closure === 'buttons' || spec.closure === 'placket' || spec.cuffs === 'button-cuff') add('Buttons and buttonholes', 'Buttonholes cut after stitching; buttons with thread shank', '304 buttonhole / 101 or 107 button sew, locked', '-', '-');
+  if (spec.pocket !== 'none') add('Pocket openings and stress points', 'Bartack 1 cm at each end of every opening', 'Bartack, 42 stitches', '-', '-');
+  if (spec.waistband === 'elastic' || spec.waistband === 'drawcord') add('Elastic waistband', 'Elastic enclosed, stitched through while stretched', knit ? '406 coverstitch or 401 multi-needle chainstitch' : '401 multi-needle chainstitch', '10-12', '1 cm');
+  add('Labels', 'Main label sewn on all 4 sides or folded into the seam; care label caught in the seam', '301 lockstitch', '10-12', '-');
+  return rows;
+}
+
+// Default quality requirements and care text; the user can overwrite each line in the tech pack.
+export function qualityDefaults(spec) {
+  const knit = /jersey|fleece|rib|knit|interlock|pique|lycra|elastane|spandex/i.test(spec.fabric);
+  return [
+    ['Fabric weight', `${spec.gsm} gsm, tolerance ±5%`],
+    ['Shrinkage after wash', knit ? 'Max 5% in length and width (3 home washes at care label temperature)' : 'Max 3% in length and width (3 home washes at care label temperature)'],
+    ['Colour fastness', 'Washing (ISO 105-C06) grade 4; rubbing (ISO 105-X12) dry grade 4, wet grade 3; light (ISO 105-B02) grade 4'],
+    ...(knit ? [['Pilling', 'Grade 3-4 minimum (ISO 12945-2)'], ['Twisting / spirality', 'Max 5% after wash']] : [['Seam strength and slippage', 'To buyer standard; no seam slippage over 6 mm']]),
+    ['Chemical compliance', 'REACH compliant; OEKO-TEX Standard 100 or equivalent; metal trims nickel-free'],
+    ['Measurements', 'Within the tolerances on the measurement page, measured flat after relaxing 24 h'],
+    ['Inspection', 'Final inspection AQL 2.5 major / 4.0 minor; all garments free of loose threads, stains and needle damage'],
+  ];
+}
+export function careDefault(spec) {
+  const f = spec.fabric.toLowerCase();
+  if (/denim/.test(f)) return 'Machine wash cold, inside out, with similar colours. Colour may transfer when new. Do not bleach. Do not tumble dry. Warm iron. Do not dry clean.';
+  if (/wool|cashmere/.test(f)) return 'Hand wash cold or wool cycle. Do not bleach. Dry flat. Cool iron. Dry clean possible.';
+  if (/nylon|polyester|ripstop|shell|taffeta/.test(f)) return 'Machine wash 30°C gentle, zips closed. Do not bleach. Tumble dry low. Do not iron. Do not dry clean.';
+  return 'Machine wash 30°C, inside out, with similar colours. Do not bleach. Do not tumble dry. Iron low on reverse; do not iron on print. Do not dry clean.';
 }
 
 export function defaultConstruction(spec) {
