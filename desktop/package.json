@@ -1,7 +1,7 @@
 {
   "name": "garment-studio-desktop",
   "productName": "Garment Studio",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Describe a garment, get a measured sketch, realistic photos and a factory tech pack.",
   "main": "main.js",
   "type": "module",
