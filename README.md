@@ -66,3 +66,14 @@ On top of these, each design can carry free details placed anywhere in centimetr
 - `public/sketch.js`: parametric flat sketch (SVG)
 - `public/model-view.js`: viewer for the AI-generated 3D model (three.js)
 - `public/techpack.js`: tech pack pages (printed to PDF by the browser)
+
+## Mac app
+`desktop/` wraps the same web app in a desktop window (Electron). It runs the server on the computer itself, so
+sketches, tech packs and PDF downloads work without internet; AI chat and realistic photos are passed on to the
+hosted service, so no API keys are stored on the computer.
+
+- Try it: `cd desktop && npm install && npm start`
+- Build: pushing a change under `desktop/` to `main` (or running the *Build Mac app* workflow by hand) builds
+  `.dmg` files for Apple Silicon and Intel and publishes them as a GitHub release. Bump `version` in
+  `desktop/package.json` for a new release. The app bundles the web files as they are at build time.
+- Designs are stored per app. Use **Designs → Export / Import** to move them between the browser and the Mac app.

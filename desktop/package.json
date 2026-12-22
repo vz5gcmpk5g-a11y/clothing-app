@@ -1,0 +1,44 @@
+{
+  "name": "garment-studio-desktop",
+  "productName": "Garment Studio",
+  "version": "1.0.0",
+  "description": "Describe a garment, get a measured sketch, realistic photos and a factory tech pack.",
+  "main": "main.js",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "prepare-app": "node prepare.js",
+    "start": "node prepare.js && electron .",
+    "dist": "node prepare.js && electron-builder --mac --publish never"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.16.0",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "app.garmentstudio.desktop",
+    "productName": "Garment Studio",
+    "copyright": "Garment Studio",
+    "directories": { "output": "dist", "buildResources": "build" },
+    "files": ["main.js", "server.js", "render.js", "shared/**/*", "public/**/*", "package.json"],
+    "afterPack": "build/adhoc-sign.cjs",
+    "mac": {
+      "category": "public.app-category.graphics-design",
+      "icon": "build/icon.png",
+      "identity": null,
+      "hardenedRuntime": false,
+      "target": [{ "target": "dmg", "arch": ["arm64", "x64"] }],
+      "minimumSystemVersion": "12.0"
+    },
+    "dmg": {
+      "title": "Garment Studio ${version}",
+      "contents": [{ "x": 150, "y": 190 }, { "x": 390, "y": 190, "type": "link", "path": "/Applications" }],
+      "window": { "width": 540, "height": 380 },
+      "artifactName": "GarmentStudio-${version}-${arch}.dmg"
+    }
+  }
+}

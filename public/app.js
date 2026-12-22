@@ -615,7 +615,8 @@ $('#gfxDone').onclick = () => { selGid = null; markSelected(); };
 // Voice input: speak instead of typing (browser speech recognition)
 // ---------------------------------------------------------------------------
 {
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition, mic = $('#micBtn'), input = $('#input');
+  // the desktop app has no speech service behind it, so voice input is browser-only
+  const SR = /Electron/.test(navigator.userAgent) ? null : window.SpeechRecognition || window.webkitSpeechRecognition, mic = $('#micBtn'), input = $('#input');
   if (SR) {
     mic.hidden = false;
     let rec = null, base = '';
@@ -726,6 +727,33 @@ function renderDesigns() {
   }
 }
 function openDesigns() { renderDesigns(); $('#designs').hidden = false; }
+
+// Move designs between browsers or into the desktop app: save them all to one file, load that file elsewhere.
+$('#dsExport').onclick = () => {
+  const list = lib.designs.filter(d => d.spec);
+  if (!list.length) return alert('There are no designs to export yet.');
+  const blob = new Blob([JSON.stringify({ app: 'garment-studio', version: 1, exported: new Date().toISOString(), designs: list })], { type: 'application/json' });
+  const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = `garment-studio-designs-${new Date().toISOString().slice(0, 10)}.json`;
+  document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(link.href), 5000);
+};
+$('#dsImport').onclick = () => $('#dsFile').click();
+$('#dsFile').onchange = async e => {
+  const file = e.target.files[0]; e.target.value = '';
+  if (!file) return;
+  let data = null;
+  try { data = JSON.parse(await file.text()); } catch { /* not JSON */ }
+  const incoming = (data?.app === 'garment-studio' && Array.isArray(data.designs) ? data.designs : []).filter(d => d && d.spec && typeof d.id === 'string');
+  if (!incoming.length) return alert('That file has no Garment Studio designs in it.');
+  let added = 0, updated = 0;
+  for (const d of incoming) {
+    const clean = { ...blank(), ...d, spec: normalize(d.spec), revisions: Array.isArray(d.revisions) ? d.revisions.filter(r => r && r.spec) : [], messages: Array.isArray(d.messages) ? d.messages : [] };
+    const i = lib.designs.findIndex(o => o.id === clean.id);
+    if (i < 0) { lib.designs.push(clean); added++; }
+    else if ((clean.updated || 0) > (lib.designs[i].updated || 0) && clean.id !== state.id) { lib.designs[i] = clean; updated++; }
+  }
+  save(); renderDesigns();
+  alert(`${added} design${added === 1 ? '' : 's'} added${updated ? `, ${updated} updated` : ''}${added + updated < incoming.length ? `, ${incoming.length - added - updated} already here` : ''}.`);
+};
 function closeDesigns() { $('#designs').hidden = true; }
 
 // One PDF with every selected design's tech pack, in gallery order.

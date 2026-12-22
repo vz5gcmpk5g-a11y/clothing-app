@@ -1,0 +1,46 @@
+name: Build Mac app
+
+# Runs when the desktop app's version or files change, or when started by hand.
+on:
+  push:
+    branches: [main]
+    paths: ['desktop/**', '.github/workflows/build-mac.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  dmg:
+    # Intel machines: they build both versions, and wait far less when GitHub is short of Apple Silicon ones.
+    runs-on: macos-15-intel
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - run: npm ci
+      - run: npm run dist
+      - name: Check each app is built for the right kind of Mac
+        run: |
+          ls -la dist/*.dmg
+          lipo -info "dist/mac-arm64/Garment Studio.app/Contents/MacOS/Garment Studio" | grep -q arm64
+          lipo -info "dist/mac/Garment Studio.app/Contents/MacOS/Garment Studio" | grep -q x86_64
+          codesign --verify --deep --strict "dist/mac-arm64/Garment Studio.app"
+          codesign --verify --deep --strict "dist/mac/Garment Studio.app"
+      - name: Publish the DMG as a GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          TAG="v${VERSION}-build.${{ github.run_number }}"
+          gh release create "$TAG" dist/*.dmg \
+            --target "${{ github.sha }}" \
+            --prerelease \
+            --title "Garment Studio ${VERSION} (build ${{ github.run_number }})" \
+            --notes "Apple Silicon Mac (M1 or newer): download the arm64 file. Intel Mac: download the x64 file. Needs macOS 12 or later. Open the .dmg and drag Garment Studio into Applications. First launch: if macOS says it can't check the app, open System Settings → Privacy & Security and click Open Anyway."

@@ -1,2 +1,8 @@
 node_modules/
 .env
+desktop/node_modules/
+desktop/dist/
+desktop/server.js
+desktop/render.js
+desktop/shared/
+desktop/public/

@@ -8,7 +8,10 @@ import { ENUMS, POMS, CATEGORIES, normalize, parseRequest, defaultSpec, ensureFi
 import { hasFal, startRender, getJob, allowedAsset } from './render.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
-const PORT = Number(process.env.PORT) || 3000;
+const PORT = process.env.PORT === '0' ? 0 : Number(process.env.PORT) || 3000;   // 0 = any free port (desktop app)
+const HOST = process.env.HOST || undefined;
+// Desktop app: no keys on the computer, so AI and photo requests are passed on to the hosted service.
+const REMOTE = (process.env.REMOTE_API || '').replace(/\/$/, '');
 const MODEL = process.env.CLAUDE_MODEL || 'claude-opus-5-5';
 const hasKey = !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN);
 const client = hasKey ? new Anthropic() : null;
@@ -128,10 +131,43 @@ function readJson(req, limit = 1e6) {
   });
 }
 
+// Pass an /api request on to the hosted service. Returns false if it cannot be reached.
+async function proxyRemote(req, res, body) {
+  try {
+    const r = await fetch(REMOTE + req.url, {
+      method: req.method,
+      headers: body ? { 'content-type': 'application/json' } : {},
+      body: body || undefined,
+      signal: AbortSignal.timeout(req.url === '/api/status' ? 8000 : 180000),
+    });
+    if ((req.url === '/api/status' && !r.ok) || (req.url === '/api/design' && r.status >= 500)) return false;
+    res.writeHead(r.status, { 'content-type': r.headers.get('content-type') || 'application/json', ...(req.url.startsWith('/api/asset') ? { 'cache-control': 'public, max-age=86400' } : {}) });
+    if (r.body) Readable.fromWeb(r.body).pipe(res); else res.end();
+    return true;
+  } catch (e) {
+    console.error('remote', req.url, e.message);
+    return false;
+  }
+}
+const readRaw = (req, limit) => new Promise((resolve, reject) => {
+  const chunks = []; let n = 0;
+  req.on('data', c => { n += c.length; if (n > limit) { reject(new Error('Request too large')); req.destroy(); } else chunks.push(c); });
+  req.on('end', () => resolve(Buffer.concat(chunks))); req.on('error', reject);
+});
+
 const send = (res, code, obj) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(obj)); };
 
-http.createServer(async (req, res) => {
+export const server = http.createServer(async (req, res) => {
   try {
+    if (REMOTE && !hasKey && req.url.startsWith('/api/')) {
+      const body = req.method === 'POST' ? await readRaw(req, 13e6) : null;
+      if (await proxyRemote(req, res, body)) return;
+      if (res.headersSent) return res.end();
+      // hosted service not reachable: sketching still works with the built-in parser
+      if (req.url === '/api/status') return send(res, 200, { engine: 'offline', model: null, realistic: false });
+      if (req.url === '/api/design') { const { messages, spec } = JSON.parse(body.toString() || '{}'); return send(res, 200, designOffline(messages || [], spec || null)); }
+      return send(res, 503, { error: 'No internet connection: realistic photos need the online service.' });
+    }
     if (req.method === 'GET' && req.url === '/api/status') return send(res, 200, { engine: hasKey ? 'claude' : 'offline', model: hasKey ? MODEL : null, realistic: hasFal });
     if (req.method === 'POST' && req.url === '/api/design') {
       const { messages = [], spec = null } = await readJson(req);
@@ -178,4 +214,4 @@ http.createServer(async (req, res) => {
     console.error(e);
     send(res, 500, { error: e.message });
   }
-}).listen(PORT, () => console.log(`Garment Studio on http://localhost:${PORT}  (engine: ${hasKey ? MODEL : 'offline parser'}, realistic renders: ${hasFal ? 'fal.ai' : 'off'})`));
+}).listen(PORT, HOST, () => console.log(`Garment Studio on http://localhost:${PORT}  (engine: ${hasKey ? MODEL : 'offline parser'}, realistic renders: ${hasFal ? 'fal.ai' : 'off'})`));
