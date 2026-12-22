@@ -6,3 +6,4 @@ desktop/server.js
 desktop/render.js
 desktop/shared/
 desktop/public/
+desktop/three/

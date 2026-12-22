@@ -103,6 +103,7 @@ function designOffline(messages, spec) {
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json', '.png': 'image/png' };
 const STATIC = [
   ['/shared/', path.join(ROOT, 'shared')],
+  ['/vendor/three/', path.join(ROOT, 'three')],                // desktop app: its own copy (the packager drops parts of node_modules)
   ['/vendor/three/', path.join(ROOT, 'node_modules/three')],
   ['/', path.join(ROOT, 'public')],
 ];

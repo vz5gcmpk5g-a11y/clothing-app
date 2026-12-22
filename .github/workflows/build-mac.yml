@@ -33,6 +33,12 @@ jobs:
           lipo -info "dist/mac/Garment Studio.app/Contents/MacOS/Garment Studio" | grep -q x86_64
           codesign --verify --deep --strict "dist/mac-arm64/Garment Studio.app"
           codesign --verify --deep --strict "dist/mac/Garment Studio.app"
+      - name: Check the page's script files are inside the app
+        run: |
+          npx asar list "dist/mac-arm64/Garment Studio.app/Contents/Resources/app.asar" > files.txt
+          for f in /public/app.js /public/index.html /shared/spec.js /server.js /three/build/three.module.js /three/examples/jsm/controls/OrbitControls.js /three/examples/jsm/loaders/GLTFLoader.js; do
+            grep -qx "$f" files.txt || { echo "Missing from the app: $f"; exit 1; }
+          done
       - name: Publish the DMG as a GitHub release
         env:
           GH_TOKEN: ${{ github.token }}

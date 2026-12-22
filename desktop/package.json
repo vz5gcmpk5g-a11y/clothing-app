@@ -1,7 +1,7 @@
 {
   "name": "garment-studio-desktop",
   "productName": "Garment Studio",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Describe a garment, get a measured sketch, realistic photos and a factory tech pack.",
   "main": "main.js",
   "type": "module",
@@ -9,7 +9,8 @@
   "scripts": {
     "prepare-app": "node prepare.js",
     "start": "node prepare.js && electron .",
-    "dist": "node prepare.js && electron-builder --mac --publish never"
+    "dist": "node prepare.js && electron-builder --mac --publish never",
+    "pack-test": "node prepare.js && electron-builder --linux dir --publish never"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.16.0",
@@ -24,7 +25,7 @@
     "productName": "Garment Studio",
     "copyright": "Garment Studio",
     "directories": { "output": "dist", "buildResources": "build" },
-    "files": ["main.js", "server.js", "render.js", "shared/**/*", "public/**/*", "package.json"],
+    "files": ["main.js", "server.js", "render.js", "shared/**/*", "public/**/*", "three/**/*", "package.json"],
     "afterPack": "build/adhoc-sign.cjs",
     "mac": {
       "category": "public.app-category.graphics-design",
