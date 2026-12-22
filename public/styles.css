@@ -126,6 +126,8 @@ input, select, textarea { font: inherit; color: inherit; }
 .tp-req td { font-weight: 500; }
 .tp-qty td { height: 7mm; text-align: center; } .tp-qty td:first-child { text-align: left; width: 26%; } .tp-qty td:nth-child(2) { width: auto; } .tp-qty td:last-child { width: 10%; }
 .tp-bom td .tp-ed { display: inline; }
+.tp-notes-wide { columns: 2; column-gap: 10mm; font-size: 8.6pt; }
+.tp-notes-wide li { break-inside: avoid; }
 .tp-foot { margin-top: auto; display: flex; justify-content: space-between; font-size: 7pt; color: #888; border-top: 1px solid #ddd; padding-top: 4px; }
 
 .print-root { display: none; }

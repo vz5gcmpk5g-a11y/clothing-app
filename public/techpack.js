@@ -13,7 +13,6 @@ export function renderTechPack(spec, { revisions = [], snapshots = [] } = {}) {
   const construction = [...defaultConstruction(spec), ...spec.constructionNotes];
   const pack = spec.pack || {};
   const pages = [];
-  const total = 7;
   const g = CATEGORIES[spec.category].group;
   const isTop = g === 'top' || g === 'dress';
 
@@ -34,7 +33,7 @@ export function renderTechPack(spec, { revisions = [], snapshots = [] } = {}) {
         <div><dt>Date</dt><dd>${date}</dd></div>
       </dl>
     </header>`;
-  const footer = n => `<footer class="tp-foot"><span>Confidential. All measurements in cm. Widths are flat measurements.</span><span>Page ${n} / ${total}</span></footer>`;
+  const footer = () => `<footer class="tp-foot"><span>Confidential. All measurements in cm. Widths are flat measurements.</span><span>Page @@N@@ / @@T@@</span></footer>`;
   const tbl = (cls, head, rows) => `<table class="${cls}"><thead><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
 
   const features = [
@@ -43,9 +42,17 @@ export function renderTechPack(spec, { revisions = [], snapshots = [] } = {}) {
     spec.sleeve !== 'none' && ['Sleeve', cap(spec.sleeve)], spec.cuffs !== 'none' && ['Cuffs', cap(spec.cuffs)],
     spec.closure !== 'none' && ['Closure', cap(spec.closure)], spec.pocket !== 'none' && ['Pockets', cap(spec.pocket)],
     spec.waistband !== 'none' && ['Waistband', cap(spec.waistband)], ['Hem', cap(spec.hemFinish)],
+  ].filter(Boolean);
+  // details and artwork are listed in full on later pages; page 1 only has room for a few
+  const extras = [
     ...(spec.details || []).map(e => ['Detail', `${e.name} - ${detailPlacementText(spec, e)}`]),
     ...(spec.graphics || []).map(e => ['Artwork', `"${e.text}" - ${graphicPlacementText(spec, e)}`]),
-  ].filter(Boolean);
+  ];
+  const lines = (s, per) => Math.max(1, Math.ceil(String(s).length / per));
+  let room = (snapshots.length ? 8 : 20) - features.reduce((n, [, v]) => n + lines(v, 30), 0);
+  let shown = 0;
+  for (const row of extras) { const n = lines(row[1], 30); if (n > room - (extras.length - shown > 1 ? 2 : 0)) break; features.push(row); room -= n; shown++; }
+  if (shown < extras.length) features.push(['More', `${extras.length - shown} more detail${extras.length - shown > 1 ? 's' : ''} and artwork items: see the construction notes and the artwork page`]);
 
   // Every colour used in the design, in one list for the colourway block
   const colours = [];
@@ -83,19 +90,31 @@ export function renderTechPack(spec, { revisions = [], snapshots = [] } = {}) {
         </div>
         <p class="tp-small">Hex codes are screen references only. Match bulk to the Pantone reference and an approved lab dip.</p>
       </aside>
-    </div>${footer(1)}</section>`);
+    </div>${footer()}</section>`);
 
-  // Page 2: technical flats with callouts + construction
+  // Page 2: technical flats with callouts + construction. Notes that do not fit the side column continue on extra pages.
+  const noteLines = n => lines(n, 49) + 0.3;
+  let fit2 = 0;
+  for (let used = 0; fit2 < construction.length; fit2++) { used += noteLines(construction[fit2]); if (used > 32) break; }
   pages.push(`<section class="tp-page">${header('Technical flats and construction')}
     <div class="tp-tech">
       <div class="tp-flatcol"><div class="tp-flats line">${renderFlats(spec, { mode: 'line', dims: true })}</div><p class="tp-small">Black and white line drawing for construction. Grey areas are contrast panels and rib; see page 1 for colours.</p></div>
       <aside class="tp-side">
         <h4>Construction details</h4>
-        <ol class="tp-notes">${construction.map(n => `<li>${esc(n)}</li>`).join('')}</ol>
+        <ol class="tp-notes">${construction.slice(0, fit2).map(n => `<li>${esc(n)}</li>`).join('')}</ol>
+        ${fit2 < construction.length ? `<p class="tp-small">Notes ${fit2 + 1} to ${construction.length} continue on the next page.</p>` : ''}
         <h4>Callout key</h4>
         <ul class="tp-key">${table.map(r => `<li><b>${r.code}</b> ${esc(r.label)}</li>`).join('')}</ul>
       </aside>
-    </div>${footer(2)}</section>`);
+    </div>${footer()}</section>`);
+
+  for (let i = fit2; i < construction.length;) {
+    const start = i;
+    for (let used = 0; i < construction.length; i++) { used += lines(construction[i], 84) + 0.3; if (used > 72 && i > start) break; }
+    pages.push(`<section class="tp-page">${header('Construction details (continued)')}
+      <ol class="tp-notes tp-notes-wide" start="${start + 1}">${construction.slice(start, i).map(n => `<li>${esc(n)}</li>`).join('')}</ol>
+      ${footer()}</section>`);
+  }
 
   // Page 3: close-ups + stitch and seam specification
   const knit = /jersey|fleece|rib|knit|interlock|pique/i.test(spec.fabric);
@@ -123,7 +142,7 @@ export function renderTechPack(spec, { revisions = [], snapshots = [] } = {}) {
     <h4>Stitch and seam specification</h4>
     ${tbl('tp-bom', ['Operation', 'Seam / finish', 'Stitch type (ISO 4915)', 'Stitches per inch', 'Seam allowance'], seams.map(r => [esc(r.op), esc(r.seam), esc(r.stitch), esc(r.spi), esc(r.sa)]))}
     <p class="tp-small">Enlarged views are not to scale. Thread: ${ed('thread', 'poly-core, colour matched to fabric unless contrast stitching is specified')}. Needle size to suit the fabric; no needle holes or seam puckering accepted.</p>
-    ${footer(3)}</section>`);
+    ${footer()}</section>`);
 
   // Page 4: graded spec sheet
   pages.push(`<section class="tp-page">${header('Measurement specification (graded)')}
@@ -132,21 +151,26 @@ export function renderTechPack(spec, { revisions = [], snapshots = [] } = {}) {
       <tbody>${table.map(r => `<tr><td class="code">${r.code}</td><td>${esc(r.label)}</td><td class="how">${esc(r.how)}</td><td>${r.tol}</td>${r.values.map((v, i) => `<td class="num ${SIZES[i] === BASE_SIZE ? 'base' : ''}">${v.toFixed(1)}</td>`).join('')}</tr>`).join('')}</tbody>
     </table>
     <p class="tp-small">Base size ${BASE_SIZE} is the sample size. Letters match the callouts on page 2. Measure the garment laid flat and relaxed, without stretching. Grade rules are applied per size step; please send a size set (S, M, XL) for fit approval before bulk production.</p>
-    ${footer(4)}</section>`);
+    ${footer()}</section>`);
 
   // Page 5: BOM + fabric and quality requirements
   const colourCell = b => /^#/.test(b.color) ? `<span class="chip" style="background:${b.color}"></span>${b.color.toUpperCase()}${pantone(b.color) ? ` · ${esc(pantone(b.color))}` : ''}` : esc(b.color);
   const quality = qualityDefaults(spec);
-  pages.push(`<section class="tp-page">${header('Bill of materials and quality')}
-    ${tbl('tp-bom', ['#', 'Item', 'Description', 'Colour', 'Placement', 'Supplier / ref.', 'Consumption'], bom.map((b, i) => { const k = slug(b.item + '-' + b.placement); return [i + 1, esc(b.item), esc(b.spec), colourCell(b), esc(b.placement), ed(`bom.${k}.ref`, '', 'Add'), ed(`bom.${k}.use`, '', 'Add')]; }))}
-    <h4>Fabric and quality requirements</h4>
+  const bomRows = bom.map((b, i) => { const k = slug(b.item + '-' + b.placement); return [i + 1, esc(b.item), esc(b.spec), colourCell(b), esc(b.placement), ed(`bom.${k}.ref`, '', 'Add'), ed(`bom.${k}.use`, '', 'Add')]; });
+  const bomHead = ['#', 'Item', 'Description', 'Colour', 'Placement', 'Supplier / ref.', 'Consumption'];
+  const bomLines = bom.reduce((n, b) => n + Math.max(lines(b.spec, 48), lines(b.placement, 36)), 0);
+  const qualityBlock = `<h4>Fabric and quality requirements</h4>
     <table class="tp-kv tp-req">
       <tr><th>Fibre composition</th><td>${ed('composition', '', 'e.g. 80% cotton, 20% polyester')}</td></tr>
       <tr><th>Finish / wash</th><td>${ed('finish', '', 'e.g. enzyme wash, brushed inside, garment dyed')}</td></tr>
       ${quality.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${ed('q.' + slug(k), v)}</td></tr>`).join('')}
       <tr><th>Care instructions</th><td>${ed('care', careDefault(spec))}</td></tr>
-    </table>
-    ${footer(5)}</section>`);
+    </table>`;
+  if (bomLines <= 15) pages.push(`<section class="tp-page">${header('Bill of materials and quality')}${tbl('tp-bom', bomHead, bomRows)}${qualityBlock}${footer()}</section>`);
+  else {
+    for (let i = 0; i < bomRows.length; i += 24) pages.push(`<section class="tp-page">${header('Bill of materials' + (i ? ' (continued)' : ''))}${tbl('tp-bom', bomHead, bomRows.slice(i, i + 24))}${footer()}</section>`);
+    pages.push(`<section class="tp-page">${header('Fabric and quality requirements')}${qualityBlock}${footer()}</section>`);
+  }
 
   // Page 6: artwork, labels, packing, order quantities
   const art = [
@@ -165,8 +189,11 @@ export function renderTechPack(spec, { revisions = [], snapshots = [] } = {}) {
     'One piece per recyclable polybag with size sticker and suffocation warning.',
     'Cartons packed by size and colour; carton marking to be confirmed on the order.',
   ];
-  pages.push(`<section class="tp-page">${header('Artwork, labels, packing and order')}
-    ${art.length ? `<h4>Artwork and branding</h4>${tbl('tp-bom', ['Type', 'Artwork', 'Placement', 'Notes'], art)}` : ''}
+  const artBlock = `<h4>Artwork and branding</h4>${tbl('tp-bom', ['Type', 'Artwork', 'Placement', 'Notes'], art)}`;
+  const artOwn = art.length > 3;
+  if (artOwn) for (let i = 0; i < art.length; i += 18) pages.push(`<section class="tp-page">${header('Artwork and branding')}${tbl('tp-bom', ['Type', 'Artwork', 'Placement', 'Notes'], art.slice(i, i + 18))}${footer()}</section>`);
+  pages.push(`<section class="tp-page">${header(artOwn ? 'Labels, packing and order' : 'Artwork, labels, packing and order')}
+    ${art.length && !artOwn ? artBlock : ''}
     <h4>Labels</h4>${tbl('tp-bom', ['Label', 'Description', 'Placement'], labels.map(([k, n, d, p]) => [n, ed(`label.${k}.desc`, d), ed(`label.${k}.place`, p)]))}
     <h4>Folding and packing</h4><ol class="tp-notes">${packing.map((n, i) => `<li>${ed('pack.' + i, n)}</li>`).join('')}</ol>
     <h4>Order quantity by size</h4>
@@ -177,7 +204,7 @@ export function renderTechPack(spec, { revisions = [], snapshots = [] } = {}) {
       <tr><th>Ship to</th><td>${ed('shipto', '', 'Delivery address')}</td></tr>
       <tr><th>Incoterm / method</th><td>${ed('incoterm', '', 'e.g. FOB, DDP; sea or air')}</td></tr>
     </table>
-    ${footer(6)}</section>`);
+    ${footer()}</section>`);
 
   // Page 7: sample plan, approval, revisions
   pages.push(`<section class="tp-page">${header('Samples, approval and revisions')}
@@ -186,12 +213,13 @@ export function renderTechPack(spec, { revisions = [], snapshots = [] } = {}) {
     <h4>Sample comments and approval</h4>
     <table class="tp-sign"><thead><tr><th>Stage</th><th>Date received</th><th>Comments</th><th>Approved by</th></tr></thead>
       <tbody>${['Proto sample', 'Fit / size set', 'Pre-production', 'Lab dips and trims'].map(st => `<tr><td>${st}</td><td></td><td></td><td></td></tr>`).join('')}</tbody></table>
-    <h4>Revision history</h4>
+    <h4>Revision history${revisions.length > 10 ? ' (last 10 changes)' : ''}</h4>
     <table class="tp-rev">
       <thead><tr><th>Rev.</th><th>Date</th><th>Change</th></tr></thead>
-      <tbody>${(revisions.length ? revisions : [{ note: 'First draft', time: Date.now() }]).map((r, i) => `<tr><td>${i + 1}</td><td>${new Date(r.time).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</td><td>${esc(r.note)}</td></tr>`).join('')}</tbody>
+      <tbody>${(revisions.length ? revisions.slice(-10) : [{ note: 'First draft', time: Date.now() }]).map((r, i) => `<tr><td>${Math.max(0, revisions.length - 10) + i + 1}</td><td>${new Date(r.time).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</td><td>${esc(r.note.length > 150 ? r.note.slice(0, 147) + '...' : r.note)}</td></tr>`).join('')}</tbody>
     </table>
-    ${footer(7)}</section>`);
+    ${footer()}</section>`);
 
-  return pages.join('');
+  // number the pages now that we know how many there are
+  return pages.map((pg, i) => pg.replace('@@N@@', i + 1).replace('@@T@@', pages.length)).join('');
 }
