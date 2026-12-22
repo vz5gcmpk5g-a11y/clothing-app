@@ -325,6 +325,7 @@ $('#pdfBtn').onclick = () => {
   if (!state.spec) return alert('Describe a garment first.');
   exportPdf(renderTechPack(state.spec, { revisions: state.revisions.slice(-14), snapshots: snapshots() }), `${state.spec.styleNumber} ${state.spec.name} - Tech pack`, $('#pdfBtn'));
 };
+if (!$('#printBtn')) $('#pdfBtn').insertAdjacentHTML('beforebegin', '<button id="printBtn" class="ghost" title="Print the tech pack">Print</button> ');
 $('#printBtn').onclick = () => {
   if (!state.spec) return alert('Describe a garment first.');
   $('#print').innerHTML = renderTechPack(state.spec, { revisions: state.revisions.slice(-14), snapshots: snapshots() });
@@ -727,8 +728,13 @@ function renderDesigns() {
   }
 }
 function openDesigns() { renderDesigns(); $('#designs').hidden = false; }
+$('#designsBtn').onclick = openDesigns;
 
 // Move designs between browsers or into the desktop app: save them all to one file, load that file elsewhere.
+// If the page markup is an older cached copy without these buttons, add them here so nothing else on the page breaks.
+if (!$('#dsExport')) {
+  $('#dsNew').insertAdjacentHTML('beforebegin', '<button id="dsExport" class="ghost" title="Save all designs to a file">Export</button> <button id="dsImport" class="ghost" title="Load designs from an exported file">Import</button> <input id="dsFile" type="file" accept=".json,application/json" hidden> ');
+}
 $('#dsExport').onclick = () => {
   const list = lib.designs.filter(d => d.spec);
   if (!list.length) return alert('There are no designs to export yet.');
