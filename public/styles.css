@@ -129,6 +129,12 @@ input, select, textarea { font: inherit; color: inherit; }
 .tp-foot { margin-top: auto; display: flex; justify-content: space-between; font-size: 7pt; color: #888; border-top: 1px solid #ddd; padding-top: 4px; }
 
 .print-root { display: none; }
+/* off-screen copy of the pages used to build the PDF download */
+.tp-export { position: fixed; left: -20000px; top: 0; width: 297mm; background: #fff; }
+.tp-export .tp-page { margin: 0; box-shadow: none; }
+.tp-export .tp-ed { border-bottom: none; background: none; }
+.tp-export .tp-ed:empty::before { content: ''; }
+.tp-export .tp-mark { background: #1b1b1b; }
 @page { size: A4 landscape; margin: 0; }
 @media print {
   body { background: #fff; }
@@ -249,3 +255,4 @@ input, select, textarea { font: inherit; color: inherit; }
 #view-sketch { position: relative; }
 .sketch { touch-action: none; overflow: hidden; cursor: zoom-in; }
 .sketch.zoomed { cursor: grab; } .sketch.zoomed:active { cursor: grabbing; }
+.tp-export .tp-brand:has(.tp-ed:empty) .tp-mark { display: none; }
