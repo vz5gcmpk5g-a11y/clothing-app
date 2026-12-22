@@ -1,4 +1,4 @@
-import { CATEGORIES, SIZES, BASE_SIZE, gradedTable, billOfMaterials, defaultConstruction, graphicPlacementText, HOOD_STYLES, detailPlacementText, seamSpec, qualityDefaults, careDefault } from '/shared/spec.js';
+import { ART_METHODS, CATEGORIES, SIZES, BASE_SIZE, gradedTable, billOfMaterials, defaultConstruction, graphicPlacementText, HOOD_STYLES, detailPlacementText, seamSpec, qualityDefaults, careDefault } from '/shared/spec.js';
 import { renderFlats, renderCloseups } from './sketch.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -46,7 +46,7 @@ export function renderTechPack(spec, { revisions = [], snapshots = [] } = {}) {
   // details and artwork are listed in full on later pages; page 1 only has room for a few
   const extras = [
     ...(spec.details || []).map(e => ['Detail', `${e.name} - ${detailPlacementText(spec, e)}`]),
-    ...(spec.graphics || []).map(e => ['Artwork', `"${e.text}" - ${graphicPlacementText(spec, e)}`]),
+    ...(spec.graphics || []).map(e => [ART_METHODS[e.method].label, `"${e.text}" - ${graphicPlacementText(spec, e)}`]),
   ];
   const lines = (s, per) => Math.max(1, Math.ceil(String(s).length / per));
   let room = (snapshots.length ? 8 : 20) - features.reduce((n, [, v]) => n + lines(v, 30), 0);
@@ -63,6 +63,8 @@ export function renderTechPack(spec, { revisions = [], snapshots = [] } = {}) {
   };
   addColour(spec.colorMain, 'Main');
   addColour(spec.colorTrim, 'Trim');
+  addColour(spec.colorHem, 'Hem rib');
+  addColour(spec.colorCord, 'Drawcord');
   for (const e of spec.details || []) addColour(e.color, e.name);
   for (const e of spec.graphics || []) addColour(e.color, 'Artwork');
   addColour(spec.stitchColor, 'Stitching');
@@ -174,7 +176,7 @@ export function renderTechPack(spec, { revisions = [], snapshots = [] } = {}) {
 
   // Page 6: artwork, labels, packing, order quantities
   const art = [
-    ...(spec.graphics || []).map(e => ['Print', `"${esc(e.text)}"`, esc(graphicPlacementText(spec, e)), ed(`art.${e.id}`, 'Screen print; artwork file and strike-off to be approved')]),
+    ...(spec.graphics || []).map(e => [esc(ART_METHODS[e.method].label), `"${esc(e.text)}"`, esc(graphicPlacementText(spec, e)), ed(`art.${e.id}.${e.method}`, e.method === 'embroidery' ? 'Stitched, not printed; digitised file and sew-out sample to be approved' : `${ART_METHODS[e.method].label}; artwork file and strike-off to be approved`)]),
     ...(spec.details || []).filter(e => e.type === 'patch').map(e => ['Patch', esc(e.name), esc(detailPlacementText(spec, e)), ed(`art.${e.id}`, 'Sample to be approved')]),
   ];
   const labels = [

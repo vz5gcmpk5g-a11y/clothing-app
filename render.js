@@ -71,6 +71,8 @@ export function describe(spec) {
   const bits = [`${spec.fit} fit ${CATEGORIES[spec.category].label.toLowerCase()}`, `${spec.fabric}, ${spec.gsm} gsm`,
     `main colour ${spec.colorMain}`];
   if (spec.colorTrim !== spec.colorMain) bits.push(`trim/rib colour ${spec.colorTrim}`);
+  if (spec.colorHem) bits.push(`hem rib colour ${spec.colorHem}`);
+  if (spec.colorCord) bits.push(`drawcord colour ${spec.colorCord}`);
   if (g === 'top' || g === 'dress') {
     if (spec.hood) bits.push({ drawcord: 'hood with drawcords', plain: 'hood without drawcords', crossover: 'crossover hood whose front edges overlap at the neck, no drawcords', scuba: 'scuba hood with a high funnel neck covering the chin, no drawcords' }[spec.hoodStyle] || 'hood'); else if (spec.neckline !== 'none') bits.push(`${spec.neckline} neckline`);
     if (spec.sleeve !== 'none') bits.push(`${spec.sleeve} ${spec.sleeveStyle || 'set-in'} sleeves`, `${spec.cuffs} cuffs`); else bits.push('sleeveless');
@@ -85,7 +87,7 @@ export function describe(spec) {
   if (spec.hemFinish) bits.push(`${spec.hemFinish} hem finish`);
   if (spec.stitchColor) bits.push(`contrast topstitching in ${spec.stitchColor}`);
   for (const e of spec.details || []) bits.push(`${e.name}${e.color ? ` in ${e.color}` : ''} (${e.view === 'both' ? 'front and back' : e.view + ' only'}), exactly as the sketch shows it`);
-  for (const e of spec.graphics || []) bits.push(`printed text "${e.text}" on the ${e.view}, exactly where the sketch shows it`);
+  for (const e of spec.graphics || []) bits.push(`${e.method === 'embroidery' ? 'embroidered (stitched thread) text' : 'printed text'} "${e.text}"${e.font ? ` in a ${e.font} typeface` : ''} on the ${e.view}, exactly where the sketch shows it`);
   return bits.join('; ');
 }
 

@@ -49,9 +49,28 @@ export const ENUMS = {
   detailShape: ['rect', 'rounded', 'ellipse', 'button', 'snap', 'eyelet', 'rivet'],
   hoodPanels: ['3-panel', '2-panel'],
 };
+// How artwork is applied: label, bill-of-materials description, factory note.
+export const ART_METHODS = {
+  print: { label: 'Screen print', note: 'Plastisol screen print, cure at 160°C.' },
+  embroidery: { label: 'Embroidery', note: 'Direct machine embroidery (stitched, not printed); cut-away backing trimmed close; sew-out sample to be approved.' },
+  applique: { label: 'Appliqué', note: 'Cut fabric appliqué, satin-stitched edge; sample to be approved.' },
+  'heat-transfer': { label: 'Heat transfer', note: 'Heat transfer; wash test before bulk.' },
+  dtg: { label: 'Digital print (DTG)', note: 'Direct-to-garment digital print; strike-off to be approved.' },
+  puff: { label: 'Puff print', note: 'Puff (raised) screen print; strike-off to be approved.' },
+};
+// Generic look of a named typeface, for the sketch: serif | mono | script | blackletter | sans
+export function fontLook(name) {
+  const n = String(name || '').toLowerCase();
+  if (/black ?letter|gothic|old english|fraktur/.test(n)) return 'blackletter';
+  if (/mono|typewriter|courier/.test(n)) return 'mono';
+  if (/script|cursive|handwrit|brush|signature/.test(n)) return 'script';
+  if (/sans|helvetica|arial|inter|futura|grotesk|gotham|montserrat/.test(n)) return 'sans';
+  if (/serif|lora|times|caslon|garamond|georgia|century|newspaper|bodoni|didot|baskerville|playfair|roman/.test(n)) return 'serif';
+  return 'sans';
+}
 export const HOOD_STYLES = {
-  drawcord: 'Classic hood with eyelets and drawcord',
-  plain: 'Classic hood, no drawcord',
+  drawcord: 'Hood with eyelets and drawcord',
+  plain: 'Plain hood, no drawcord',
   crossover: 'Crossover hood, front edges overlap at the neck, no drawcord',
   scuba: 'Scuba hood with high funnel neck, no drawcord',
 };
@@ -69,6 +88,10 @@ export const POMS = {
   neckWidth:     { label: 'Neck width',            how: 'HPS to HPS',                                 grade: 0.5, tol: 0.4, groups: ['top', 'dress'] },
   frontNeckDrop: { label: 'Front neck drop',       how: 'HPS line to centre front neck seam',         grade: 0.3, tol: 0.3, groups: ['top', 'dress'] },
   hoodHeight:    { label: 'Hood height',           how: 'HPS to top of hood',                         grade: 0.5, tol: 0.6, groups: ['top'] },
+  hoodWidth:     { label: 'Hood width',            how: 'Hood laid flat, front edge to back at the widest point', grade: 0.5, tol: 0.6, groups: ['top'] },
+  bicepWidth:    { label: 'Upper arm width',       how: '2.5 cm below underarm, edge to edge (0 = follows the armhole)', grade: 0.8, tol: 0.5, groups: ['top', 'dress'] },
+  cuffHeight:    { label: 'Cuff height',           how: 'Finished height of the cuff',                grade: 0,   tol: 0.3, groups: ['top', 'dress'] },
+  hemBandHeight: { label: 'Hem rib height',        how: 'Finished height of the rib hem band',        grade: 0,   tol: 0.3, groups: ['top'] },
   waistLength:   { label: 'HPS to waist',          how: 'HPS down to waist seam',                     grade: 0.6, tol: 0.5, groups: ['dress'] },
   hipWidth:      { label: 'Hip width',             how: '18 cm below waist, edge to edge',            grade: 2.5, tol: 1,   groups: ['bottom', 'skirt'] },
   rise:          { label: 'Front rise',            how: 'Waist seam to crotch seam',                  grade: 0.6, tol: 0.5, groups: ['bottom'] },
@@ -83,7 +106,7 @@ export const BASE_SIZE = 'M';
 const BASE_TOP = {
   bodyLength: 70, chestWidth: 52, waistWidth: 50, hemWidth: 50, shoulderWidth: 46,
   armholeDepth: 23, sleeveLength: 21, sleeveOpening: 17, neckWidth: 17, frontNeckDrop: 9,
-  hoodHeight: 0, waistLength: 0, hipWidth: 0, rise: 0, inseam: 0, thighWidth: 0, legOpening: 0,
+  hoodHeight: 0, hoodWidth: 0, bicepWidth: 0, cuffHeight: 0, hemBandHeight: 0, waistLength: 0, hipWidth: 0, rise: 0, inseam: 0, thighWidth: 0, legOpening: 0,
 };
 
 const DEFAULTS = {
@@ -182,6 +205,11 @@ export function normalize(s) {
       m.sleeveOpening = clamp(m.sleeveOpening || 12, 6, 30);
     }
     if (spec.hood) m.hoodHeight = clamp(m.hoodHeight || 34, 25, 45); else m.hoodHeight = 0;
+    // flat hood width: defaults to a normal hood for this neck; a wide hood is simply a bigger number
+    m.hoodWidth = spec.hood ? clamp(m.hoodWidth || Math.max(25, r1((m.neckWidth + 13) / 1.2)), 20, 45) : 0;
+    m.cuffHeight = spec.sleeve === 'none' ? 0 : spec.cuffs === 'rib' ? clamp(m.cuffHeight || 7, 2, 15) : spec.cuffs === 'button-cuff' ? clamp(m.cuffHeight || 6, 3, 12) : 0;
+    m.hemBandHeight = spec.hemFinish === 'rib' && g === 'top' ? clamp(m.hemBandHeight || 6, 2, 15) : 0;
+    m.bicepWidth = spec.sleeve === 'none' || !m.bicepWidth ? 0 : clamp(m.bicepWidth, 10, 45);
     if (g === 'dress') { m.waistLength = clamp(m.waistLength || 40, m.armholeDepth + 8, m.bodyLength - 15); spec.hood = false; m.hoodHeight = 0; }
     else m.waistLength = 0;
     for (const k of ['hipWidth', 'rise', 'inseam', 'thighWidth', 'legOpening']) m[k] = 0;
@@ -214,6 +242,8 @@ export function normalize(s) {
   if (!/^#[0-9a-f]{6}$/i.test(spec.colorMain)) spec.colorMain = '#2f3b52';
   if (!/^#[0-9a-f]{6}$/i.test(spec.colorTrim)) spec.colorTrim = spec.colorMain;
   if (!/^#[0-9a-f]{6}$/i.test(spec.stitchColor || '')) spec.stitchColor = '';
+  // optional separate colours; '' = same as the trim colour
+  for (const k of ['colorHem', 'colorCord']) spec[k] = /^#[0-9a-f]{6}$/i.test(spec[k] || '') && spec[k].toLowerCase() !== spec.colorTrim.toLowerCase() ? spec[k].toLowerCase() : '';
   for (const k of ['sleeveStyle', 'hemShape', 'pleats']) if (!ENUMS[k].includes(spec[k])) spec[k] = ENUMS[k][0];
   if (g !== 'bottom') spec.pleats = 'none';
   if (g === 'bottom' || g === 'skirt') { spec.sleeveStyle = 'set-in'; spec.hemShape = 'straight'; }
@@ -249,7 +279,10 @@ export function normalize(s) {
     seen.add(id);
     return { id, text: e.text.trim().slice(0, 60), view: e.view === 'back' ? 'back' : 'front',
       x: r1(clamp(Number(e.x) || 0, -90, 90)), y: r1(clamp(Number(e.y) || 0, -5, m.bodyLength - 1)),
-      size: r1(clamp(Number(e.size) || 3, 0.6, 30)), color: /^#[0-9a-f]{6}$/i.test(e.color || '') ? e.color.toLowerCase() : '' };
+      size: Math.round(clamp(Number(e.size) || 3, 0.3, 30) * 100) / 100, color: /^#[0-9a-f]{6}$/i.test(e.color || '') ? e.color.toLowerCase() : '',
+      // how it is applied, the typeface, and the overall width (0 = natural width at this letter height)
+      method: ART_METHODS[String(e.method || '').toLowerCase()] ? String(e.method).toLowerCase() : 'print',
+      font: String(e.font || '').trim().slice(0, 40), width: r1(clamp(Number(e.width) || 0, 0, 120)) };
   });
   return spec;
 }
@@ -336,7 +369,7 @@ export function placedGraphic(spec, text, placement = 'chest-center') {
 export function graphicPlacementText(spec, e) {
   const g = CATEGORIES[spec.category].group;
   const side = Math.abs(e.x) < 0.5 ? 'centred' : `${Math.abs(e.x)} cm to the ${(e.x > 0) === (e.view === 'front') ? "wearer's left" : "wearer's right"} of centre`;
-  return `${e.view === 'back' ? 'Back' : 'Front'}, ${side}, ${e.y} cm below ${g === 'top' || g === 'dress' ? 'HPS' : 'waist edge'}, letter height ${e.size} cm`;
+  return `${e.view === 'back' ? 'Back' : 'Front'}, ${side}, ${e.y} cm below ${g === 'top' || g === 'dress' ? 'HPS' : 'waist edge'}, letter height ${e.size < 1 ? Math.round(e.size * 100) / 10 + ' mm' : e.size + ' cm'}${e.width ? `, overall width ${e.width} cm` : ''}${e.font ? `, font ${e.font}` : ''}`;
 }
 
 const cap1 = s => s[0].toUpperCase() + s.slice(1);
@@ -388,8 +421,11 @@ export function billOfMaterials(spec) {
   const g = group(spec);
   const rows = [{ item: 'Main fabric', spec: `${spec.fabric}, ${spec.gsm} gsm`, color: spec.colorMain, placement: 'Body' + (spec.sleeve !== 'none' ? ', sleeves' : '') + (spec.hood ? ', hood' : '') }];
   const ribUsed = spec.cuffs === 'rib' || spec.hemFinish === 'rib';
-  if (ribUsed) rows.push({ item: '1x1 rib', spec: 'Cotton/elastane 95/5, 300 gsm', color: spec.colorTrim, placement: [spec.cuffs === 'rib' && 'Cuffs', spec.hemFinish === 'rib' && 'Hem band'].filter(Boolean).join(', ') });
-  if (spec.neckline === 'crew' || spec.neckline === 'mock') rows.push({ item: 'Neck rib', spec: '1x1 rib, 2 cm finished', color: spec.colorTrim, placement: 'Neckline' });
+  if (ribUsed && spec.colorHem && spec.cuffs === 'rib' && spec.hemFinish === 'rib') {
+    rows.push({ item: '1x1 rib', spec: 'Cotton/elastane 95/5, 300 gsm', color: spec.colorTrim, placement: 'Cuffs' });
+    rows.push({ item: '1x1 rib', spec: 'Cotton/elastane 95/5, 300 gsm', color: spec.colorHem, placement: 'Hem band' });
+  } else if (ribUsed) rows.push({ item: '1x1 rib', spec: 'Cotton/elastane 95/5, 300 gsm', color: spec.cuffs !== 'rib' && spec.colorHem ? spec.colorHem : spec.colorTrim, placement: [spec.cuffs === 'rib' && 'Cuffs', spec.hemFinish === 'rib' && 'Hem band'].filter(Boolean).join(', ') });
+  if ((spec.neckline === 'crew' || spec.neckline === 'mock') && !spec.hood) rows.push({ item: 'Neck rib', spec: '1x1 rib, 2 cm finished', color: spec.colorTrim, placement: 'Neckline' });
   if (spec.closure === 'full-zip') rows.push({ item: 'Zip', spec: '#5 metal open-ended, auto-lock slider', color: spec.colorTrim, placement: 'Centre front' });
   if (spec.closure === 'placket') rows.push({ item: 'Buttons', spec: '3 x 18L 4-hole', color: spec.colorTrim, placement: 'Front placket' });
   if (spec.pocket === 'welt' && (g === 'top' || g === 'dress')) rows.push({ item: 'Pocketing', spec: 'Polyester taffeta pocket bag', color: 'Match main', placement: '2 welt hand pockets' });
@@ -397,7 +433,7 @@ export function billOfMaterials(spec) {
   if (spec.closure === 'half-zip') rows.push({ item: 'Zip', spec: '#5 coil closed-end, 20 cm', color: spec.colorTrim, placement: 'Centre front' });
   if (spec.closure === 'buttons') rows.push({ item: 'Buttons', spec: g === 'bottom' || g === 'skirt' ? '1 x 20L shank button' : '18L 4-hole corozo', color: spec.colorTrim, placement: g === 'top' ? 'Placket' + (spec.cuffs === 'button-cuff' ? ', cuffs' : '') : 'Waistband' });
   const hoodCord = spec.hood && spec.hoodStyle === 'drawcord';
-  if (hoodCord || spec.waistband === 'drawcord' || spec.hemFinish === 'drawcord') rows.push({ item: 'Drawcord', spec: '8 mm flat cotton cord, metal aglets', color: spec.colorTrim, placement: hoodCord ? 'Hood' : 'Waist' });
+  if (hoodCord || spec.waistband === 'drawcord' || spec.hemFinish === 'drawcord') rows.push({ item: 'Drawcord', spec: '8 mm flat cotton cord, metal aglets', color: spec.colorCord || spec.colorTrim, placement: hoodCord ? 'Hood' : 'Waist' });
   if (hoodCord || spec.waistband === 'drawcord') rows.push({ item: 'Eyelets', spec: '2 x 10 mm metal eyelets', color: 'Gunmetal', placement: hoodCord ? 'Hood front' : 'Waistband' });
   if (spec.waistband === 'elastic' || spec.waistband === 'drawcord' || spec.hemFinish === 'elastic') rows.push({ item: 'Elastic', spec: '35 mm woven elastic', color: 'White', placement: 'Waistband' });
   if (g === 'bottom' && spec.waistband === 'fitted') rows.push({ item: 'Fly zip', spec: '#4.5 metal closed-end', color: spec.colorTrim, placement: 'Front fly' });
@@ -410,7 +446,7 @@ export function billOfMaterials(spec) {
     if (e.type === 'trim') rows.push({ item: cap1(e.shape === 'rect' || e.shape === 'rounded' || e.shape === 'ellipse' ? 'button' : e.shape), spec: `${e.name}, ${Math.max(1, e.points.length) * (e.side === 'both' ? 2 : 1)} pcs`, color: e.color || spec.colorTrim, placement: detailPlacementText(spec, e) });
   }
   for (const [color, names] of contrast) rows.push({ item: 'Contrast fabric', spec: `${spec.fabric}, ${spec.gsm} gsm`, color, placement: [...new Set(names)].join(', ') });
-  for (const e of spec.graphics || []) rows.push({ item: 'Print', spec: `Screen print: "${e.text}"`, color: e.color || 'Contrast to body', placement: graphicPlacementText(spec, e) });
+  for (const e of spec.graphics || []) rows.push({ item: e.method === 'embroidery' ? 'Embroidery' : e.method === 'applique' ? 'Appliqué' : 'Print', spec: `${ART_METHODS[e.method].label}: "${e.text}"`, color: e.color || 'Contrast to body', placement: graphicPlacementText(spec, e) });
   rows.push({ item: 'Main label', spec: 'Woven, 5 x 2 cm', color: 'Black/White', placement: g === 'top' || g === 'dress' ? 'Centre back neck' : 'Centre back waist' });
   rows.push({ item: 'Care label', spec: 'Printed satin', color: 'White', placement: 'Left side seam' });
   rows.push({ item: 'Thread', spec: 'Poly-core 40/2 (seams), 120 tex (topstitch)', color: 'Match main', placement: 'All seams' });
@@ -477,12 +513,12 @@ export function defaultConstruction(spec) {
   if (g === 'top' || g === 'dress') {
     notes.push(knit ? 'Shoulder seams: 4-thread overlock, reinforced with clear elastic tape.' : 'Shoulder seams: flat-felled, 6 mm.');
     notes.push(knit ? 'Side and sleeve seams: 4-thread overlock in one pass.' : 'Side seams: French seam or flat-felled.');
-    if (spec.neckline === 'crew' || spec.neckline === 'mock') notes.push('Neckline: rib band attached with overlock, twin-needle coverstitch 6 mm.');
+    if ((spec.neckline === 'crew' || spec.neckline === 'mock') && !spec.hood) notes.push('Neckline: rib band attached with overlock, twin-needle coverstitch 6 mm.');
     if (spec.neckline === 'v-neck') notes.push('Neckline: mitred V rib band, twin-needle coverstitch.');
     if (spec.neckline === 'scoop') notes.push('Neckline: self binding 1 cm, single-needle topstitch.');
     if (spec.neckline === 'collar') notes.push('Collar: fused two-piece collar with stand, 1 mm edge stitch.');
-    if (spec.hood) notes.push(`Hood: ${spec.hoodPanels === '2-panel' ? 'two-piece with centre seam' : 'three-piece with centre panel'}, self-lined. ${{ drawcord: 'Drawcord channel at face opening, 2 metal eyelets.', plain: 'Clean face opening with 2.5 cm twin-needle facing, no drawcord.', crossover: 'Front edges cross over 6 cm at centre front and are caught in the neck seam, no drawcord.', scuba: 'High funnel front to chin with centre-front seam, twin-needle face opening, no drawcord.' }[spec.hoodStyle]}`);
-    if (spec.cuffs === 'rib') notes.push('Cuffs: 1x1 rib, 7 cm finished, attached with overlock.');
+    if (spec.hood) notes.push(`Hood: ${spec.measurements.hoodHeight} cm high, ${spec.measurements.hoodWidth} cm wide laid flat, ${spec.hoodPanels === '2-panel' ? 'two-piece with centre seam' : 'three-piece with centre panel'}, self-lined. ${{ drawcord: 'Drawcord channel at face opening, 2 metal eyelets.', plain: 'Clean face opening with 2.5 cm twin-needle facing, no drawcord.', crossover: 'Front edges cross over 6 cm at centre front and are caught in the neck seam, no drawcord.', scuba: 'High funnel front to chin with centre-front seam, twin-needle face opening, no drawcord.' }[spec.hoodStyle]}`);
+    if (spec.cuffs === 'rib') notes.push(`Cuffs: 1x1 rib, ${spec.measurements.cuffHeight || 7} cm finished, attached with overlock.`);
     if (spec.cuffs === 'hemmed') notes.push('Sleeve hem: 2 cm turn-up, twin-needle coverstitch.');
     if (spec.cuffs === 'button-cuff') notes.push('Cuffs: fused barrel cuff with 1 button and sleeve placket.');
   } else {
@@ -499,10 +535,10 @@ export function defaultConstruction(spec) {
   if (spec.pocket === 'kangaroo') notes.push('Kangaroo pocket: twin needle top edge and pocket mouths, bartacks at both ends of each mouth, bottom edge caught in the hem seam.');
   if (spec.pocket === 'cargo') notes.push('Cargo pockets: bellowed, with flap and snap, bartack corners.');
   if (spec.pocket === 'chest-patch' || spec.pocket === 'patch') notes.push('Patch pockets: double-needle topstitch, bartack top corners.');
-  if (spec.hemFinish === 'rib') notes.push('Hem: 1x1 rib band, 6 cm finished.');
+  if (spec.hemFinish === 'rib') notes.push(`Hem: 1x1 rib band, ${spec.measurements.hemBandHeight || 6} cm finished.`);
   if (spec.hemFinish === 'hemmed') notes.push(knit ? 'Hem: 2.5 cm turn-up, twin-needle coverstitch.' : 'Hem: 1 cm double-turned, single-needle.');
   for (const e of spec.details || []) notes.push(`${e.name}: ${detailPlacementText(spec, e)}${e.finish !== 'none' && e.type !== 'trim' && e.type !== 'zip' ? `. ${{ seam: 'Joined with 4-thread overlock, pressed flat', topstitch: 'Single-needle topstitch 6 mm from edge', 'twin-needle': 'Twin-needle topstitch', coverstitch: 'Coverstitched flat' }[e.finish]}` : ''}.`);
-  for (const e of spec.graphics || []) notes.push(`Artwork "${e.text}": ${graphicPlacementText(spec, e)}. Plastisol screen print, cure at 160°C.`);
+  for (const e of spec.graphics || []) notes.push(`Artwork "${e.text}": ${graphicPlacementText(spec, e)}. ${ART_METHODS[e.method].note}`);
   return notes;
 }
 

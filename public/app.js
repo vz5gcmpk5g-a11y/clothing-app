@@ -98,7 +98,7 @@ async function send(text) {
   try {
     const res = await fetch('/api/design', {
       method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ messages: state.messages.map(({ role, content }) => ({ role, content })), spec: state.spec }),
+      body: JSON.stringify({ messages: state.messages.map(({ role, content }) => ({ role, content })), spec: state.spec, earlier: earlierDesign() }),
     });
     const out = await res.json();
     if (!res.ok) throw new Error(out.error || res.statusText);
@@ -205,6 +205,8 @@ function renderPanel(prev) {
     <h3>Colours</h3>
     <div class="field"><label for="f-colorMain">Main</label><input type="color" id="f-colorMain" data-key="colorMain" value="${s.colorMain}"></div>
     <div class="field"><label for="f-colorTrim">Trim / rib</label><input type="color" id="f-colorTrim" data-key="colorTrim" value="${s.colorTrim}"></div>
+    ${g === 'top' && s.hemFinish === 'rib' ? `<div class="field"><label for="f-colorHem">Hem rib</label><input type="color" id="f-colorHem" data-key="colorHem" value="${s.colorHem || s.colorTrim}"></div>` : ''}
+    ${(s.hood && s.hoodStyle === 'drawcord') || s.waistband === 'drawcord' ? `<div class="field"><label for="f-colorCord">Drawcord</label><input type="color" id="f-colorCord" data-key="colorCord" value="${s.colorCord || s.colorTrim}"></div>` : ''}
     <h3>Details</h3>
     ${isTop ? sel('neckline') + sel('sleeve') : ''}
     ${isTop && s.sleeve !== 'none' ? sel('cuffs', ENUMS.cuffs.filter(v => v !== 'none')) : ''}
@@ -244,9 +246,18 @@ function renderPanel(prev) {
   };
 }
 
+// The last version of this design before its garment type was changed (within the last few changes),
+// so the AI can restore it if the type change was a slip.
+function earlierDesign() {
+  const revs = state.revisions.slice(-8);
+  for (let i = revs.length - 1; i > 0; i--) if (revs[i].spec.category !== revs[i - 1].spec.category) return revs[i - 1].spec;
+  return null;
+}
 function panelEdit(key, value) {
   let next = structuredClone(state.spec);
   if (key === 'category') {
+    // changing the type starts a new garment from that type's defaults, so make sure it is meant
+    if (!confirm(`Change this design to ${CATEGORIES[value].label}?\n\nThis replaces the current ${CATEGORIES[state.spec.category].label.toLowerCase()} (measurements, details, artwork and notes) with a standard ${CATEGORIES[value].label.toLowerCase()}. Undo brings it back.`)) { renderPanel(); return; }
     next = defaultSpec(value, { colorMain: next.colorMain, colorTrim: next.colorTrim, fit: next.fit, styleNumber: next.styleNumber, season: next.season });
   } else if (key === 'hood') {
     next.hood = value === 'true';

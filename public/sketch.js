@@ -2,7 +2,7 @@
 // measurements (cm), so a change to any measurement redraws the same design.
 // Draws construction detail a factory needs: seams, topstitching, bartacks,
 // buttonholes, eyelets, darts, yokes, plackets, labels and fold shading.
-import { group, gradedTable, applyFit } from '/shared/spec.js';
+import { group, gradedTable, applyFit, fontLook } from '/shared/spec.js';
 
 const OUTLINE = '#141414';
 const ACCENT = '#d4462f';
@@ -94,6 +94,8 @@ class Canvas {
     this.line_ = mode === 'line';
     this.fill = this.line_ ? '#ffffff' : spec.colorMain;
     this.trim = this.line_ ? '#f3f3f3' : spec.colorTrim;
+    this.hemCol = this.line_ ? '#f3f3f3' : spec.colorHem || spec.colorTrim;      // hem rib, when it differs from the cuffs
+    this.cordCol = this.line_ ? '' : spec.colorCord || '';
     this.dark = !this.line_ && lum(spec.colorMain) < 0.18;
     this.ink = this.dark ? 'rgba(255,255,255,0.72)' : 'rgba(20,20,20,0.85)';
     this.inner = this.line_ ? '#e9e9e9' : shade(spec.colorMain, this.dark ? 0.18 : -0.28);
@@ -200,7 +202,7 @@ function drawTop(c, spec, view, codes, dims) {
   const apR = P(m.chestWidth / 2, m.armholeDepth);
   const waistY = isDress ? m.waistLength : m.armholeDepth + (bl - m.armholeDepth) * 0.5;
   const wR = P(m.waistWidth / 2, waistY);
-  const hemBand = spec.hemFinish === 'rib' ? 6 : 0;
+  const hemBand = spec.hemFinish === 'rib' ? (m.hemBandHeight || 6) : 0;
   const curved = spec.hemShape === 'curved' && !hemBand && !isDress;
   const split = spec.hemShape === 'split' && !hemBand && !isDress;
   const hemY = bl + (split && !front ? 3 : 0);               // split hem: back drops 3 cm
@@ -219,7 +221,7 @@ function drawTop(c, spec, view, codes, dims) {
     n = P(-Math.cos(theta), Math.sin(theta));
     const e1 = add(spR, d, m.sleeveLength);
     const e2 = add(e1, n, m.sleeveOpening);
-    const cuffLen = spec.cuffs === 'rib' ? 7 : spec.cuffs === 'button-cuff' ? 6 : 0;
+    const cuffLen = spec.cuffs === 'rib' ? (m.cuffHeight || 7) : spec.cuffs === 'button-cuff' ? (m.cuffHeight || 6) : 0;
     // Sleeve proportions: the width at the armpit comes from the armhole, the
     // sleeve keeps its fullness through the upper arm, then tapers to the wrist
     // and (with a cuff) gathers into it, so the fabric is wider than the cuff.
@@ -230,7 +232,8 @@ function drawTop(c, spec, view, codes, dims) {
     const g2 = add(add(e1, d, -cuffLen), n, Math.max(m.sleeveOpening, full));   // sleeve edge where it meets the cuff
     const aG = m.sleeveLength - cuffLen;
     const longSleeve = aG - aA > 12;
-    const wMid = Math.max(full, wA * 0.5 + full * 0.5 + (longSleeve ? 1.6 : 0));
+    // a stated upper-arm width fills the sleeve out (or slims it) between the armpit and the cuff
+    const wMid = Math.max(m.sleeveOpening, m.bicepWidth ? m.bicepWidth * 0.5 + full * 0.5 + (m.bicepWidth - wA) * 0.2 : Math.max(full, wA * 0.5 + full * 0.5 + (longSleeve ? 1.6 : 0)));
     const uCtl = add(add(spR, d, aA + (aG - aA) * 0.42), n, wMid);
     underArm = t => qpts(apR, uCtl, g2, 20)[Math.round(t * 20)];   // point along the underarm edge
     { const mid = add(add(e1, d, -Math.max(cuffLen, 3) * 0.9), n, m.sleeveOpening / 2), r = Math.max(m.sleeveOpening, 12) * 0.5 + 6;
@@ -291,7 +294,7 @@ function drawTop(c, spec, view, codes, dims) {
   // ---- Hood (behind the body) ----
   const hh = m.hoodHeight;
   const hoodStyle = spec.hoodStyle || 'drawcord';
-  const hoodW = Math.max(m.neckWidth + 13, 30);                 // widest point of the hood laid flat
+  const hoodW = Math.max(m.neckWidth + 6, (m.hoodWidth || (m.neckWidth + 13) / 1.2) * 1.2);   // how wide the hood reads from the front, from its flat width
   if (spec.hood) {
     const hw = hoodW;
     const outer = [P(m.neckWidth / 2 + 3, 2.5), P(hw * 0.47, -hh * 0.28), P(hw / 2, -hh * 0.58), P(hw * 0.4, -hh * 0.86), P(hw * 0.2, -hh * 0.985), P(0, -hh)];
@@ -343,7 +346,7 @@ function drawTop(c, spec, view, codes, dims) {
   c.geo.body = b; c.geo.edge = splinePts(hemBand ? [apR, wR, bR, P(hR.x, bl - hemBand), hR] : [apR, wR, hR]);
   {
     const F = c.geo.focus, sq = (cx, cy, r) => ({ x: cx - r, y: cy - r, w: r * 2, h: r * 2 });
-    if (spec.hood) { const hw = Math.max(m.neckWidth + 13, 30) / 2 + 4, top = -(m.hoodHeight || 34) - 3, hh = (front ? m.frontNeckDrop : 3) + 12 - top, r = Math.max(hw, hh / 2); F.neck = sq(0, top + hh / 2, r); }
+    if (spec.hood) { const hw = hoodW / 2 + 4, top = -(m.hoodHeight || 34) - 3, hh = (front ? m.frontNeckDrop : 3) + 12 - top, r = Math.max(hw, hh / 2); F.neck = sq(0, top + hh / 2, r); }
     else { const r = m.neckWidth / 2 + 7; F.neck = sq(0, r - 5, r); }
     F.hem = sq(hR.x - 9, bl - 9, 13);
     if (front && spec.closure !== 'none') F.closure = sq(0, m.frontNeckDrop + 11, 14);
@@ -490,7 +493,7 @@ function drawTop(c, spec, view, codes, dims) {
     if (hoodStyle === 'drawcord') for (const s of [1, -1]) {
       const top = P(3.1 * s, neckDrop - 1.6), bot = P(3.9 * s, neckDrop + 20);
       c.eyelet(top, 0.6);
-      const cordCol = c.trim === c.fill ? (c.dark ? '#e8e8e8' : '#f0f0f0') : c.trim;
+      const cordCol = c.cordCol || (c.trim === c.fill ? (c.dark ? '#e8e8e8' : '#f0f0f0') : c.trim);
       const cord = `M ${pt(top)} C ${pt(P(2.2 * s, neckDrop + 6))} ${pt(P(4.6 * s, neckDrop + 13))} ${pt(bot)}`;
       c.path(cord, { stroke: OUTLINE, w: 0.75 });
       c.path(cord, { stroke: cordCol, w: 0.52 });
@@ -502,7 +505,7 @@ function drawTop(c, spec, view, codes, dims) {
   // ---- Hem finish ----
   if (hemBand) {
     const a = P(-hR.x, bl - hemBand), bb = P(hR.x, bl - hemBand);
-    c.path(`M ${pt(add(a, P(0.25, 0)))} L ${pt(add(bb, P(-0.25, 0)))} L ${pt(hR)} L ${pt(mir(hR))} Z`, { fill: c.trim, w: 0.22 });
+    c.path(`M ${pt(add(a, P(0.25, 0)))} L ${pt(add(bb, P(-0.25, 0)))} L ${pt(hR)} L ${pt(mir(hR))} Z`, { fill: c.hemCol, w: 0.22 });
     c.rib(a, bb, mir(hR), hR);
     c.twin(add(a, P(0.4, -0.5)), add(bb, P(-0.4, -0.5)), -0.45);
   } else if (isDress) {
@@ -1033,11 +1036,37 @@ function drawDetails(c, spec, view) {
   c.out.push(...marks);
 }
 
+const FONT_LOOKS = {
+  sans: ['Inter, Arial, Helvetica, sans-serif', 800],
+  serif: ['Lora, Georgia, "Times New Roman", serif', 500],
+  mono: ['"American Typewriter", "Courier New", Courier, monospace', 500],
+  script: ['"Snell Roundhand", "Brush Script MT", cursive', 500],
+  blackletter: ['"Old English Text MT", "UnifrakturCook", Georgia, serif', 700],
+};
 function drawGraphics(c, spec, view) {
+  let small = 0;
   for (const e of spec.graphics || []) {
     if (e.view !== view) continue;
     const fill = c.line_ ? c.ink : e.color || (c.dark ? '#f5f5f5' : '#151515');
-    c.out.push(`<text data-gid="${e.id}" class="gfx" x="${f2(e.x)}" y="${f2(e.y)}" font-size="${f2(e.size)}" font-family="Inter, Arial, sans-serif" font-weight="800" fill="${fill}" text-anchor="middle" dominant-baseline="middle">${esc(e.text)}</text>`);
+    const [family, weight] = FONT_LOOKS[fontLook(e.font)];
+    // the stated overall width stretches or tightens the letter-spacing, as the factory would
+    const fit = e.width ? ` textLength="${f2(e.width)}" lengthAdjust="spacing"` : '';
+    const attrs = `font-family='${family}' font-weight="${weight}" fill="${fill}" text-anchor="middle" dominant-baseline="middle"`;
+    // e.size is the capital letter height; capitals are about 0.7 of the font size
+    const fs = e.size / 0.7, natural = e.width || e.text.length * fs * 0.52;
+    c.out.push(`<text data-gid="${e.id}" class="gfx" x="${f2(e.x)}" y="${f2(e.y)}" font-size="${f2(fs)}"${fit} ${attrs}>${esc(e.text)}</text>`);
+    // Small artwork is unreadable at garment scale: show it enlarged below the garment with a leader line.
+    if (e.size < 1.8 && c.artZoom !== false) {
+      const k = 3 / e.size, w = natural * k, r = Math.max(1.6, natural / 2 + 0.8);
+      const y = c.maxY + 8 + small * 9, x = Math.max(c.minX + w / 2 + 2, Math.min(c.maxX - w / 2 - 2, e.x));
+      small++;
+      c.out.push(`<g class="gfx-zoom" pointer-events="none"><circle cx="${f2(e.x)}" cy="${f2(e.y)}" r="${f2(r)}" fill="none" stroke="${ACCENT}" stroke-width="0.14" stroke-dasharray="0.5 0.4"/>`
+        + `<path d="M ${f2(e.x)},${f2(e.y + r)} L ${f2(x)},${f2(y - 4)}" stroke="${ACCENT}" stroke-width="0.12" fill="none"/>`
+        + `<rect x="${f2(x - w / 2 - 2)}" y="${f2(y - 4)}" width="${f2(w + 4)}" height="8" rx="0.8" fill="#ffffff" stroke="${ACCENT}" stroke-width="0.14"/>`
+        + `<text x="${f2(x)}" y="${f2(y - 0.6)}" font-size="${f2(fs * k)}"${e.width ? ` textLength="${f2(w)}" lengthAdjust="spacing"` : ''} font-family='${family}' font-weight="${weight}" fill="${c.line_ ? '#141414' : e.color || '#151515'}" text-anchor="middle" dominant-baseline="middle">${esc(e.text)}</text>`
+        + `<text x="${f2(x)}" y="${f2(y + 3.1)}" font-size="0.95" font-family="Inter, Arial, sans-serif" fill="#7a7a7a" text-anchor="middle">enlarged ×${Math.round(k * 10) / 10}${e.method && e.method !== 'print' ? ' · ' + e.method : ''}</text></g>`);
+      c.track(P(x - w / 2 - 2, y - 4), P(x + w / 2 + 2, y + 4.2));
+    }
   }
 }
 
@@ -1102,6 +1131,7 @@ export function renderFlats(spec, { mode = 'color', dims = true, labels = true, 
   const g = group(spec);
   const draw = (sp, view) => {
     const c = new Canvas(sp, mode);
+    c.artZoom = labels;            // enlarged copies of small artwork: not on thumbnails or the image sent for photos
     if (g === 'top' || g === 'dress') drawTop(c, sp, view, codes, dims);
     else if (g === 'bottom') drawBottom(c, sp, view, codes, dims);
     else drawSkirt(c, sp, view, codes, dims);
@@ -1144,6 +1174,7 @@ export function renderCloseups(spec) {
   const g = group(spec);
   const draw = view => {
     const c = new Canvas(spec, 'line');
+    c.artZoom = false;
     if (g === 'top' || g === 'dress') drawTop(c, spec, view, codes, false);
     else if (g === 'bottom') drawBottom(c, spec, view, codes, false);
     else drawSkirt(c, spec, view, codes, false);
