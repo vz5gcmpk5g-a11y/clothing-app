@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -132,7 +133,18 @@ if (process.env.DATABASE_URL) {
   catch (e) { console.error('Database unavailable, accounts are off:', e.message); db = null; }
 }
 
+// The Mac app keeps itself current by fetching the web files from here (see desktop/main.js).
+let bundle = null;
+async function webBundle() {
+  if (bundle) return bundle;
+  const files = {}, walk = async (dir, rel) => { for (const e of await fs.readdir(dir, { withFileTypes: true })) { if (e.isDirectory()) await walk(path.join(dir, e.name), `${rel}${e.name}/`); else files[rel + e.name] = (await fs.readFile(path.join(dir, e.name))).toString('base64'); } };
+  await walk(path.join(ROOT, 'public'), 'public/'); await walk(path.join(ROOT, 'shared'), 'shared/');
+  const h = crypto.createHash('sha256'); for (const k of Object.keys(files).sort()) h.update(k).update(files[k]);
+  return bundle = { version: h.digest('hex').slice(0, 16), files };
+}
+
 const STATIC = [
+  ...(process.env.WEB_OVERRIDE ? [['/shared/', path.join(process.env.WEB_OVERRIDE, 'shared')], ['/', path.join(process.env.WEB_OVERRIDE, 'public')]] : []),
   ['/shared/', path.join(ROOT, 'shared')],
   ['/vendor/three/', path.join(ROOT, 'three')],                // desktop app: its own copy (the packager drops parts of node_modules)
   ['/vendor/three/', path.join(ROOT, 'node_modules/three')],
@@ -276,6 +288,10 @@ export const server = http.createServer(async (req, res) => {
       if (!r.ok || !r.body) return send(res, 502, { error: `Asset fetch failed: ${r.status}` });
       res.writeHead(200, { 'content-type': r.headers.get('content-type') || 'application/octet-stream', 'cache-control': 'public, max-age=86400' });
       return Readable.fromWeb(r.body).pipe(res);
+    }
+    if (req.method === 'GET' && req.url.startsWith('/api/bundle')) {
+      const b = await webBundle(), have = new URL(req.url, 'http://x').searchParams.get('have');
+      return send(res, 200, have === b.version ? { version: b.version, same: true } : b);
     }
     if (req.url.startsWith('/api/') && db && await online(req, res)) return;
     if (req.method === 'GET' && /^\/share\/[\w-]{16,40}$/.test(req.url.split('?')[0])) { req.url = '/share.html'; return serveStatic(req, res); }

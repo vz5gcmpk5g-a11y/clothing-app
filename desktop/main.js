@@ -9,7 +9,7 @@ import net from 'node:net';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const HOSTED = 'https://garment-studio-gydz.onrender.com';
+const HOSTED = process.env.GS_HOSTED || 'https://garment-studio-gydz.onrender.com';
 
 let win = null;
 let started = false;           // false while the hidden start-up windows come and go
@@ -19,6 +19,29 @@ let origin = null;
 // So the address must be the same on every start: a fixed port, with any free one as a last resort.
 const FIXED_PORT = 47615;
 const portFree = port => new Promise(res => { const t = net.createServer(); t.once('error', () => res(false)); t.listen(port, '127.0.0.1', () => t.close(() => res(true))); });
+
+// The app carries its own copy of the screens, and on start fetches the current ones from the
+// hosted site, so new features arrive without reinstalling. Offline, the last fetched copy is used.
+async function refreshWeb() {
+  const dir = path.join(app.getPath('userData'), 'web'), metaFile = path.join(dir, 'version.json');
+  let meta = null; try { meta = JSON.parse(fs.readFileSync(metaFile, 'utf8')); } catch {}
+  if (meta && meta.app !== app.getVersion()) { fs.rmSync(dir, { recursive: true, force: true }); meta = null; }   // a newly installed app starts from its own files
+  try {
+    const r = await fetch(`${HOSTED}/api/bundle?have=${meta?.version || ''}`, { signal: AbortSignal.timeout(meta ? 6000 : 15000) });
+    const b = await r.json();
+    if (r.ok && !b.same && b.files && b.version) {
+      const tmp = dir + '.new'; fs.rmSync(tmp, { recursive: true, force: true });
+      for (const [name, data] of Object.entries(b.files)) {
+        if (!/^(public|shared)\/[\w.\-\/]+$/.test(name) || name.includes('..')) continue;
+        const f = path.join(tmp, name); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, Buffer.from(data, 'base64'));
+      }
+      if (!fs.existsSync(path.join(tmp, 'public', 'index.html')) || !fs.existsSync(path.join(tmp, 'public', 'app.js'))) throw new Error('incomplete');
+      fs.writeFileSync(path.join(tmp, 'version.json'), JSON.stringify({ version: b.version, app: app.getVersion() }));
+      fs.rmSync(dir, { recursive: true, force: true }); fs.renameSync(tmp, dir);
+    }
+  } catch { /* offline or interrupted: keep what we have */ }
+  if (fs.existsSync(path.join(dir, 'version.json')) && fs.existsSync(path.join(dir, 'public', 'index.html'))) process.env.WEB_OVERRIDE = dir;
+}
 
 async function startServer() {
   const want = Number(process.env.GS_PORT ?? FIXED_PORT);
@@ -126,6 +149,7 @@ app.setName('Garment Studio');
 if (!app.requestSingleInstanceLock()) app.quit();
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
 app.whenReady().then(async () => {
+  if (!process.env.GS_NO_REFRESH) await refreshWeb();
   try { await startServer(); }
   catch (e) { dialog.showErrorBox('Garment Studio could not start', String(e?.message || e)); app.quit(); return; }
   try { await collectOldDesigns(); } catch {}

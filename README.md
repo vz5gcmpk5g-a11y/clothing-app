@@ -77,3 +77,11 @@ hosted service, so no API keys are stored on the computer.
   `.dmg` files for Apple Silicon and Intel and publishes them as a GitHub release. Bump `version` in
   `desktop/package.json` for a new release. The app bundles the web files as they are at build time.
 - Designs are stored per app. Use **Designs → Export / Import** to move them between the browser and the Mac app.
+
+## Online features
+
+With a `DATABASE_URL` (Postgres) set on the server, the app offers accounts: designs and artwork are saved online and kept in step on every device signed in, and a tech pack can be shared with a factory as a link (`/share/<token>`) where they can comment and record sample measurements against the spec. Without it, designs stay in the browser only.
+
+`FAL_KEY` also enables generating artwork from a description (Add artwork).
+
+The Mac app fetches the current screens from the hosted site each time it starts, so only changes to the app shell itself need a new download.
