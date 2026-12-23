@@ -258,3 +258,31 @@ input, select, textarea { font: inherit; color: inherit; }
 .sketch { touch-action: none; overflow: hidden; cursor: zoom-in; }
 .sketch.zoomed { cursor: grab; } .sketch.zoomed:active { cursor: grabbing; }
 .tp-export .tp-brand:has(.tp-ed:empty) .tp-mark { display: none; }
+
+/* Artwork */
+.gfx-w { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; }
+.gfx-w[hidden] { display: none; }
+.gfx-bar input[type=number] { width: 68px; border: 1px solid var(--line); border-radius: 8px; padding: 7px 6px; font: inherit; }
+.gfx-bar select { border: 1px solid var(--line); border-radius: 8px; padding: 7px 6px; font: inherit; background: #fff; }
+image.gfx, rect.gfx { cursor: move; }
+.art-panel { width: min(760px, 100%); }
+.art-body { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; padding: 6px 20px 20px; overflow: auto; }
+.art-col h3 { margin: 6px 0; font-size: 14px; }
+.art-col .ds-hint { padding: 0 0 10px; }
+.art-col textarea { width: 100%; border: 1px solid var(--line); border-radius: 10px; padding: 9px; font: inherit; resize: vertical; }
+.art-row { display: flex; gap: 8px; margin: 8px 0; }
+.art-row select, .art-opts select, .art-opts input[type=text], .art-opts input[type=number] { border: 1px solid var(--line); border-radius: 8px; padding: 7px; font: inherit; background: #fff; }
+.art-preview { grid-column: 1 / -1; display: grid; grid-template-columns: 240px 1fr; gap: 18px; border-top: 1px solid var(--line); padding-top: 16px; }
+.art-preview[hidden] { display: none; }
+.art-img { height: 240px; border-radius: 10px; display: grid; place-items: center; background: repeating-conic-gradient(#ececec 0% 25%, #fff 0% 50%) 50% / 18px 18px; border: 1px solid var(--line); }
+.art-img img { max-width: 92%; max-height: 92%; }
+.art-opts { display: flex; flex-direction: column; gap: 10px; font-size: 14px; align-items: flex-start; }
+.art-opts input[type=number] { width: 80px; }
+.tp-art { max-width: 26mm; max-height: 16mm; display: block; }
+.tp-artsheet { display: grid; grid-template-columns: repeat(auto-fit, minmax(60mm, 1fr)); gap: 6mm; margin-top: 3mm; }
+.tp-artsheet figure { margin: 0; border: 0.25mm solid #cfcfcf; border-radius: 1.5mm; padding: 3mm; display: flex; flex-direction: column; gap: 2mm; align-items: center; }
+.tp-artsheet .tp-artbox { height: 62mm; width: 100%; display: grid; place-items: center; background: repeating-conic-gradient(#f1f1f1 0% 25%, #fff 0% 50%) 50% / 4mm 4mm; }
+.tp-artsheet img { max-width: 100%; max-height: 62mm; }
+.tp-artsheet figcaption { font-size: 2.7mm; text-align: center; line-height: 1.35; }
+@media (max-width: 700px) { .art-body, .art-preview { grid-template-columns: 1fr; } }
+.tp-note { font-size: 2.8mm; color: #555; margin: 1mm 0 2mm; }

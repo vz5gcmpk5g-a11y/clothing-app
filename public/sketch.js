@@ -3,6 +3,7 @@
 // Draws construction detail a factory needs: seams, topstitching, bartacks,
 // buttonholes, eyelets, darts, yokes, plackets, labels and fold shading.
 import { group, gradedTable, applyFit, fontLook } from '/shared/spec.js';
+import { assetUrl } from '/assets.js';
 
 const OUTLINE = '#141414';
 const ACCENT = '#d4462f';
@@ -1047,6 +1048,14 @@ function drawGraphics(c, spec, view) {
   let small = 0;
   for (const e of spec.graphics || []) {
     if (e.view !== view) continue;
+    if (e.asset) {
+      const w = e.width, h = w * e.ratio, url = assetUrl(e.asset);
+      // centred on x,y like text; data-ox/oy let dragging convert the corner back to the centre
+      c.out.push(url
+        ? `<image data-gid="${e.id}" class="gfx" href="${url}" x="${f2(e.x - w / 2)}" y="${f2(e.y - h / 2)}" width="${f2(w)}" height="${f2(h)}" data-ox="${f2(w / 2)}" data-oy="${f2(h / 2)}" preserveAspectRatio="none"${c.line_ ? ' opacity="0.55" style="filter:grayscale(1)"' : ''}/>`
+        : `<rect data-gid="${e.id}" class="gfx" x="${f2(e.x - w / 2)}" y="${f2(e.y - h / 2)}" width="${f2(w)}" height="${f2(h)}" data-ox="${f2(w / 2)}" data-oy="${f2(h / 2)}" fill="#ffffff" fill-opacity="0.6" stroke="${ACCENT}" stroke-width="0.15" stroke-dasharray="0.6 0.4"/>`);
+      continue;
+    }
     const fill = c.line_ ? c.ink : e.color || (c.dark ? '#f5f5f5' : '#151515');
     const [family, weight] = FONT_LOOKS[fontLook(e.font)];
     // the stated overall width stretches or tightens the letter-spacing, as the factory would

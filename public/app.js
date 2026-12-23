@@ -2,6 +2,9 @@ import { CATEGORIES, ENUMS, POMS, defaultSpec, normalize, applyFit, group, grade
 import { renderFlats } from './sketch.js';
 import { createModelView } from './model-view.js';
 import { renderTechPack } from './techpack.js';
+import { assets, loadAssets, putAsset, dropAssets } from '/assets.js';
+
+await loadAssets();          // artwork images must be in memory before the first sketch is drawn
 
 const $ = s => document.querySelector(s);
 const STORE = 'garment-studio-v1';            // old single-design save (migrated)
@@ -567,7 +570,12 @@ function markSelected() {
   bar.hidden = !e;
   if (!e) return;
   if (document.activeElement !== $('#gfxText')) $('#gfxText').value = e.text;
-  $('#gfxColor').value = e.color || (el.getAttribute('fill').startsWith('#') ? el.getAttribute('fill') : '#151515');
+  const img = !!e.asset;
+  $('#gfxColor').hidden = $('#gfxSmaller').hidden = $('#gfxBigger').hidden = img;
+  $('#gfxWBox').hidden = !img; if (img && document.activeElement !== $('#gfxW')) $('#gfxW').value = e.width;
+  $('#gfxMethod').value = e.method || 'print';
+  $('#gfxText').title = img ? 'Name of this artwork (shown in the tech pack)' : 'Text';
+  if (!img) $('#gfxColor').value = e.color || ((el.getAttribute('fill') || '').startsWith('#') ? el.getAttribute('fill') : '#151515');
   for (const b of $('#gfxView').querySelectorAll('button')) b.classList.toggle('on', b.dataset.v === e.view);
 }
 function wireGraphics() {
@@ -589,7 +597,7 @@ function wireGraphics() {
     };
     el.onpointerup = el.onpointercancel = () => {
       const d = drag; drag = null;
-      if (d?.moved) updateGraphic(el.dataset.gid, { x: +el.getAttribute('x'), y: +el.getAttribute('y') }, `Moved "${gfxOf(el.dataset.gid)?.text}"`);
+      if (d?.moved) updateGraphic(el.dataset.gid, { x: +el.getAttribute('x') + (+el.dataset.ox || 0), y: +el.getAttribute('y') + (+el.dataset.oy || 0) }, `Moved "${gfxOf(el.dataset.gid)?.text}"`);
     };
   }
   markSelected();
@@ -603,7 +611,7 @@ $('#addText').onclick = () => {
   applySpec(next, 'Added text');
   $('#gfxText').focus(); $('#gfxText').select();
 };
-$('#gfxText').oninput = e => { const el = $('#sketch').querySelector(`[data-gid="${selGid}"]`); if (el) { el.textContent = e.target.value || ' '; markSelected(); } };
+$('#gfxText').oninput = e => { const el = $('#sketch').querySelector(`text[data-gid="${selGid}"]`); if (el) { el.textContent = e.target.value || ' '; markSelected(); } };
 $('#gfxText').onchange = e => {
   const cur = gfxOf(selGid), v = e.target.value.trim();
   if (!cur || v === cur.text) return;
@@ -622,6 +630,99 @@ $('#gfxDel').onclick = () => {
   selGid = null; applySpec(next, `Removed text "${g.text}"`);
 };
 $('#gfxDone').onclick = () => { selGid = null; markSelected(); };
+$('#gfxMethod').onchange = e => { const g = gfxOf(selGid); if (g) updateGraphic(selGid, { method: e.target.value }, `"${g.text}": ${e.target.selectedOptions[0].textContent.toLowerCase()}`); };
+$('#gfxW').onchange = e => { const g = gfxOf(selGid), v = parseFloat(e.target.value); if (g && isFinite(v) && v > 0) updateGraphic(selGid, { width: v }, `"${g.text}": ${v} cm wide`); };
+
+// ---------------------------------------------------------------------------
+// Artwork: upload a file or generate one, then place it on the garment
+// ---------------------------------------------------------------------------
+let artDraft = null;            // { url, w, h, original } while the dialog is open
+const loadImage = src => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('That image could not be read.')); i.src = src; });
+// Fit inside 1400 px and store as PNG (keeps transparency); optionally cut away a plain background
+// by flood-filling from the edges, so white areas inside the artwork stay.
+async function prepareArt(src, cut) {
+  const img = await loadImage(src);
+  const iw = img.naturalWidth || 1000, ih = img.naturalHeight || 1000, k = Math.min(1, 1400 / Math.max(iw, ih));
+  const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(iw * k)); c.height = Math.max(1, Math.round(ih * k));
+  const g = c.getContext('2d'); g.drawImage(img, 0, 0, c.width, c.height);
+  if (cut) {
+    const W = c.width, H = c.height, im = g.getImageData(0, 0, W, H), d = im.data;
+    const bg = [d[0], d[1], d[2]], near = i => d[i + 3] > 0 && Math.abs(d[i] - bg[0]) + Math.abs(d[i + 1] - bg[1]) + Math.abs(d[i + 2] - bg[2]) < 60;
+    const seen = new Uint8Array(W * H), stack = [];
+    for (let x = 0; x < W; x++) stack.push(x, x + (H - 1) * W);
+    for (let y = 0; y < H; y++) stack.push(y * W, y * W + W - 1);
+    while (stack.length) {
+      const p = stack.pop();
+      if (seen[p] || !near(p * 4)) continue;
+      seen[p] = 1; d[p * 4 + 3] = 0;
+      const x = p % W;
+      if (x > 0) stack.push(p - 1); if (x < W - 1) stack.push(p + 1);
+      if (p >= W) stack.push(p - W); if (p < W * (H - 1)) stack.push(p + W);
+    }
+    // crop to what is left
+    let x0 = W, y0 = H, x1 = -1, y1 = -1;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (d[(y * W + x) * 4 + 3] > 8) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    if (x1 < 0) throw new Error('Nothing was left after removing the background - untick that option.');
+    g.putImageData(im, 0, 0);
+    const c2 = document.createElement('canvas'); c2.width = x1 - x0 + 1; c2.height = y1 - y0 + 1;
+    c2.getContext('2d').drawImage(c, x0, y0, c2.width, c2.height, 0, 0, c2.width, c2.height);
+    return { url: c2.toDataURL('image/png'), w: c2.width, h: c2.height };
+  }
+  return { url: c.toDataURL('image/png'), w: c.width, h: c.height };
+}
+async function showArtDraft(original, cut, name) {
+  try {
+    const out = await prepareArt(original, cut);
+    artDraft = { ...out, original };
+    $('#artImg').src = out.url; $('#artCut').checked = cut; if (name) $('#artName').value = name;
+    $('#artPreview').hidden = false;
+  } catch (e) { alert(e.message); }
+}
+$('#addArt').onclick = () => {
+  if (!state.spec) return alert('Describe a garment first.');
+  artDraft = null; $('#artPreview').hidden = true; $('#artDlg').hidden = false;
+};
+$('#artClose').onclick = () => { $('#artDlg').hidden = true; };
+$('#artDlg').addEventListener('pointerdown', e => { if (e.target === $('#artDlg')) $('#artDlg').hidden = true; });
+$('#artPick').onclick = () => $('#artFile').click();
+$('#artFile').onchange = e => {
+  const file = e.target.files[0]; e.target.value = '';
+  if (!file) return;
+  if (file.size > 15e6) return alert('That file is over 15 MB - please use a smaller one.');
+  const r = new FileReader();
+  r.onload = () => showArtDraft(r.result, false, file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').slice(0, 40) || 'Logo');
+  r.readAsDataURL(file);
+};
+$('#artGen').onclick = async () => {
+  const prompt = $('#artPrompt').value.trim(), btn = $('#artGen');
+  if (!prompt) return $('#artPrompt').focus();
+  btn.disabled = true; btn.textContent = 'Generating…';
+  try {
+    const res = await fetch('/api/artwork', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prompt, style: $('#artStyle').value }) });
+    const out = await res.json();
+    if (!res.ok || !out.image) throw new Error(out.error || 'The artwork could not be generated.');
+    await showArtDraft(out.image, true, prompt.split(/\s+/).slice(0, 4).join(' ').slice(0, 40));
+  } catch (e) { alert(e.message); }
+  btn.disabled = false; btn.textContent = 'Generate';
+};
+$('#artCut').onchange = e => { if (artDraft) showArtDraft(artDraft.original, e.target.checked); };
+$('#artPlace').onclick = async () => {
+  if (!artDraft || !state.spec) return;
+  const id = 'a' + newId(), width = Math.min(120, Math.max(0.5, parseFloat($('#artW').value) || 10));
+  await putAsset({ id, url: artDraft.url, w: artDraft.w, h: artDraft.h, name: $('#artName').value.trim() || 'Artwork' });
+  const next = structuredClone(state.spec), view = $('#artView').value;
+  const e = { ...placedGraphic(next, 'X'), id: 'g' + newId(), text: $('#artName').value.trim() || 'Artwork', view, asset: id, ratio: artDraft.h / artDraft.w, width, method: $('#artMethod').value, color: '', font: '' };
+  e.x = 0; e.y = Math.max(e.y, 8) + width * e.ratio / 2;
+  next.graphics.push(e); selGid = e.id;
+  $('#artDlg').hidden = true; artDraft = null;
+  applySpec(next, `Added artwork "${e.text}"`);
+};
+// images no design (or its history) uses any more are removed when the app starts
+{
+  const used = new Set();
+  for (const d of lib.designs) for (const s of [d.spec, ...(d.revisions || []).map(r => r.spec)]) for (const g of s?.graphics || []) if (g.asset) used.add(g.asset);
+  dropAssets(used);
+}
 
 // ---------------------------------------------------------------------------
 // Voice input: speak instead of typing (browser speech recognition)
@@ -749,7 +850,8 @@ if (!$('#dsExport')) {
 $('#dsExport').onclick = () => {
   const list = lib.designs.filter(d => d.spec);
   if (!list.length) return alert('There are no designs to export yet.');
-  const blob = new Blob([JSON.stringify({ app: 'garment-studio', version: 1, exported: new Date().toISOString(), designs: list })], { type: 'application/json' });
+  const used = new Set(); for (const d of list) for (const s of [d.spec, ...(d.revisions || []).map(r => r.spec)]) for (const g of s?.graphics || []) if (g.asset) used.add(g.asset);
+  const blob = new Blob([JSON.stringify({ app: 'garment-studio', version: 1, exported: new Date().toISOString(), designs: list, assets: [...assets.values()].filter(x => used.has(x.id)) })], { type: 'application/json' });
   const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = `garment-studio-designs-${new Date().toISOString().slice(0, 10)}.json`;
   document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(link.href), 5000);
 };
@@ -761,6 +863,7 @@ $('#dsFile').onchange = async e => {
   try { data = JSON.parse(await file.text()); } catch { /* not JSON */ }
   const incoming = (data?.app === 'garment-studio' && Array.isArray(data.designs) ? data.designs : []).filter(d => d && d.spec && typeof d.id === 'string');
   if (!incoming.length) return alert('That file has no Garment Studio designs in it.');
+  for (const x of Array.isArray(data.assets) ? data.assets : []) if (x && typeof x.id === 'string' && /^data:image\//.test(x.url || '') && !assets.has(x.id)) await putAsset({ id: x.id, url: x.url, w: +x.w || 0, h: +x.h || 0, name: String(x.name || '') });
   let added = 0, updated = 0;
   for (const d of incoming) {
     const clean = { ...blank(), ...d, spec: normalize(d.spec), revisions: Array.isArray(d.revisions) ? d.revisions.filter(r => r && r.spec) : [], messages: Array.isArray(d.messages) ? d.messages : [] };

@@ -1,5 +1,6 @@
 import { ART_METHODS, CATEGORIES, SIZES, BASE_SIZE, gradedTable, billOfMaterials, defaultConstruction, graphicPlacementText, HOOD_STYLES, detailPlacementText, seamSpec, qualityDefaults, careDefault } from '/shared/spec.js';
 import { renderFlats, renderCloseups } from './sketch.js';
+import { assetUrl } from '/assets.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const cap = s => String(s).replace(/-/g, ' ').replace(/^./, c => c.toUpperCase());
@@ -176,7 +177,7 @@ export function renderTechPack(spec, { revisions = [], snapshots = [] } = {}) {
 
   // Page 6: artwork, labels, packing, order quantities
   const art = [
-    ...(spec.graphics || []).map(e => [esc(ART_METHODS[e.method].label), `"${esc(e.text)}"`, esc(graphicPlacementText(spec, e)), ed(`art.${e.id}.${e.method}`, e.method === 'embroidery' ? 'Stitched, not printed; digitised file and sew-out sample to be approved' : `${ART_METHODS[e.method].label}; artwork file and strike-off to be approved`)]),
+    ...(spec.graphics || []).map(e => [esc(ART_METHODS[e.method].label), e.asset && assetUrl(e.asset) ? `<img class="tp-art" src="${assetUrl(e.asset)}" alt="">${esc(e.text)}` : `"${esc(e.text)}"`, esc(graphicPlacementText(spec, e)), ed(`art.${e.id}.${e.method}`, e.method === 'embroidery' ? 'Stitched, not printed; digitised file and sew-out sample to be approved' : `${ART_METHODS[e.method].label}; artwork file and strike-off to be approved`)]),
     ...(spec.details || []).filter(e => e.type === 'patch').map(e => ['Patch', esc(e.name), esc(detailPlacementText(spec, e)), ed(`art.${e.id}`, 'Sample to be approved')]),
   ];
   const labels = [
@@ -194,6 +195,12 @@ export function renderTechPack(spec, { revisions = [], snapshots = [] } = {}) {
   const artBlock = `<h4>Artwork and branding</h4>${tbl('tp-bom', ['Type', 'Artwork', 'Placement', 'Notes'], art)}`;
   const artOwn = art.length > 3;
   if (artOwn) for (let i = 0; i < art.length; i += 18) pages.push(`<section class="tp-page">${header('Artwork and branding')}${tbl('tp-bom', ['Type', 'Artwork', 'Placement', 'Notes'], art.slice(i, i + 18))}${footer()}</section>`);
+  // every image artwork shown large, with its finished size, so the factory can match it to the supplied file
+  const imgs = (spec.graphics || []).filter(e => e.asset && assetUrl(e.asset));
+  for (let i = 0; i < imgs.length; i += 6) pages.push(`<section class="tp-page">${header('Artwork sheet')}
+    <p class="tp-note">Artwork shown for reference and placement. Production to use the supplied artwork file; sizes are finished sizes on base size ${BASE_SIZE}. Strike-off or sew-out to be approved before bulk.</p>
+    <div class="tp-artsheet">${imgs.slice(i, i + 6).map(e => `<figure><div class="tp-artbox"><img src="${assetUrl(e.asset)}" alt=""></div><figcaption><b>${esc(e.text)}</b> · ${esc(ART_METHODS[e.method].label)}<br>${esc(graphicPlacementText(spec, e))}<br>Colours: ${ed(`artcol.${e.id}`, '', 'Pantone refs')}</figcaption></figure>`).join('')}</div>
+    ${footer()}</section>`);
   pages.push(`<section class="tp-page">${header(artOwn ? 'Labels, packing and order' : 'Artwork, labels, packing and order')}
     ${art.length && !artOwn ? artBlock : ''}
     <h4>Labels</h4>${tbl('tp-bom', ['Label', 'Description', 'Placement'], labels.map(([k, n, d, p]) => [n, ed(`label.${k}.desc`, d), ed(`label.${k}.place`, p)]))}

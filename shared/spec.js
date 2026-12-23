@@ -68,6 +68,7 @@ export function fontLook(name) {
   if (/serif|lora|times|caslon|garamond|georgia|century|newspaper|bodoni|didot|baskerville|playfair|roman/.test(n)) return 'serif';
   return 'sans';
 }
+const isAsset = v => typeof v === 'string' && /^[\w-]{4,40}$/.test(v);
 export const HOOD_STYLES = {
   drawcord: 'Hood with eyelets and drawcord',
   plain: 'Plain hood, no drawcord',
@@ -274,15 +275,17 @@ export function normalize(s) {
   if (spec.graphicText && spec.graphicPlacement && spec.graphicPlacement !== 'none') gfx = [...gfx, placedGraphic(spec, spec.graphicText, spec.graphicPlacement)];
   spec.graphicText = ''; spec.graphicPlacement = 'none';
   const seen = new Set();
-  spec.graphics = gfx.filter(e => e && typeof e.text === 'string' && e.text.trim()).slice(0, 12).map(e => {
+  spec.graphics = gfx.filter(e => e && ((typeof e.text === 'string' && e.text.trim()) || isAsset(e.asset))).slice(0, 12).map(e => {
+    // an image: asset = its id in the artwork store, ratio = height / width, width = finished width in cm
+    const img = isAsset(e.asset) ? { asset: e.asset, ratio: clamp(Number(e.ratio) || 1, 0.05, 20) } : {};
     let id = typeof e.id === 'string' && /^[\w-]{1,24}$/.test(e.id) && !seen.has(e.id) ? e.id : 't' + Math.random().toString(36).slice(2, 8);
     seen.add(id);
-    return { id, text: e.text.trim().slice(0, 60), view: e.view === 'back' ? 'back' : 'front',
+    return { ...img, id, text: String(e.text || '').trim().slice(0, 60) || 'Artwork', view: e.view === 'back' ? 'back' : 'front',
       x: r1(clamp(Number(e.x) || 0, -90, 90)), y: r1(clamp(Number(e.y) || 0, -5, m.bodyLength - 1)),
       size: Math.round(clamp(Number(e.size) || 3, 0.3, 30) * 100) / 100, color: /^#[0-9a-f]{6}$/i.test(e.color || '') ? e.color.toLowerCase() : '',
       // how it is applied, the typeface, and the overall width (0 = natural width at this letter height)
       method: ART_METHODS[String(e.method || '').toLowerCase()] ? String(e.method).toLowerCase() : 'print',
-      font: String(e.font || '').trim().slice(0, 40), width: r1(clamp(Number(e.width) || 0, 0, 120)) };
+      font: String(e.font || '').trim().slice(0, 40), width: r1(clamp(Number(e.width) || (img.asset ? 10 : 0), img.asset ? 0.5 : 0, 120)) };
   });
   return spec;
 }
@@ -369,7 +372,7 @@ export function placedGraphic(spec, text, placement = 'chest-center') {
 export function graphicPlacementText(spec, e) {
   const g = CATEGORIES[spec.category].group;
   const side = Math.abs(e.x) < 0.5 ? 'centred' : `${Math.abs(e.x)} cm to the ${(e.x > 0) === (e.view === 'front') ? "wearer's left" : "wearer's right"} of centre`;
-  return `${e.view === 'back' ? 'Back' : 'Front'}, ${side}, ${e.y} cm below ${g === 'top' || g === 'dress' ? 'HPS' : 'waist edge'}, letter height ${e.size < 1 ? Math.round(e.size * 100) / 10 + ' mm' : e.size + ' cm'}${e.width ? `, overall width ${e.width} cm` : ''}${e.font ? `, font ${e.font}` : ''}`;
+  return `${e.view === 'back' ? 'Back' : 'Front'}, ${side}, ${e.y} cm below ${g === 'top' || g === 'dress' ? 'HPS' : 'waist edge'}, ${e.asset ? `size ${e.width} × ${r1(e.width * e.ratio)} cm (width × height)` : `letter height ${e.size < 1 ? Math.round(e.size * 100) / 10 + ' mm' : e.size + ' cm'}${e.width ? `, overall width ${e.width} cm` : ''}${e.font ? `, font ${e.font}` : ''}`}`;
 }
 
 const cap1 = s => s[0].toUpperCase() + s.slice(1);
@@ -446,7 +449,7 @@ export function billOfMaterials(spec) {
     if (e.type === 'trim') rows.push({ item: cap1(e.shape === 'rect' || e.shape === 'rounded' || e.shape === 'ellipse' ? 'button' : e.shape), spec: `${e.name}, ${Math.max(1, e.points.length) * (e.side === 'both' ? 2 : 1)} pcs`, color: e.color || spec.colorTrim, placement: detailPlacementText(spec, e) });
   }
   for (const [color, names] of contrast) rows.push({ item: 'Contrast fabric', spec: `${spec.fabric}, ${spec.gsm} gsm`, color, placement: [...new Set(names)].join(', ') });
-  for (const e of spec.graphics || []) rows.push({ item: e.method === 'embroidery' ? 'Embroidery' : e.method === 'applique' ? 'Appliqué' : 'Print', spec: `${ART_METHODS[e.method].label}: "${e.text}"`, color: e.color || 'Contrast to body', placement: graphicPlacementText(spec, e) });
+  for (const e of spec.graphics || []) rows.push({ item: e.method === 'embroidery' ? 'Embroidery' : e.method === 'applique' ? 'Appliqué' : 'Print', spec: `${ART_METHODS[e.method].label}: "${e.text}"${e.asset ? ' (artwork file supplied)' : ''}`, color: e.asset ? 'As artwork' : e.color || 'Contrast to body', placement: graphicPlacementText(spec, e) });
   rows.push({ item: 'Main label', spec: 'Woven, 5 x 2 cm', color: 'Black/White', placement: g === 'top' || g === 'dress' ? 'Centre back neck' : 'Centre back waist' });
   rows.push({ item: 'Care label', spec: 'Printed satin', color: 'White', placement: 'Left side seam' });
   rows.push({ item: 'Thread', spec: 'Poly-core 40/2 (seams), 120 tex (topstitch)', color: 'Match main', placement: 'All seams' });

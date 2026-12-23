@@ -42,12 +42,15 @@
         <label class="toggle" data-for="sketch"><input type="checkbox" id="lineArt"> Line art</label>
         <label class="toggle" data-for="sketch"><input type="checkbox" id="showDims" checked> Measurements</label>
         <button class="tool" data-for="sketch" id="addText" title="Add a phrase or word, then drag it where you want it">＋ Add text</button>
+        <button class="tool" data-for="sketch" id="addArt" title="Upload a logo or graphic, or generate one, then drag it where you want it">＋ Add artwork</button>
         <span class="hint" data-for="real">Scroll or pinch to zoom · drag to move</span>
       </nav>
       <section class="view active" id="view-sketch"><div id="sketch" class="sketch"></div>
         <div class="zoom-ctl" id="sZoomCtl"><button id="szOut" aria-label="Zoom out">−</button><span id="szPct">100%</span><button id="szIn" aria-label="Zoom in">+</button><button id="szFit">Fit</button></div>
         <div class="gfx-bar" id="gfxBar" hidden>
           <input id="gfxText" type="text" maxlength="60" aria-label="Text">
+          <label class="gfx-w" id="gfxWBox" hidden>Width <input id="gfxW" type="number" min="0.5" max="120" step="0.5" aria-label="Width in cm"> cm</label>
+          <select id="gfxMethod" title="How it is applied" aria-label="How it is applied"><option value="print">Screen print</option><option value="embroidery">Embroidery</option><option value="applique">Appliqué</option><option value="heat-transfer">Heat transfer</option><option value="dtg">Digital print</option><option value="puff">Puff print</option></select>
           <button id="gfxSmaller" title="Smaller">A−</button><button id="gfxBigger" title="Bigger">A+</button>
           <input type="color" id="gfxColor" title="Text colour" aria-label="Text colour">
           <div class="seg" id="gfxView"><button data-v="front">Front</button><button data-v="back">Back</button></div>
@@ -74,6 +77,37 @@
     </main>
 
     <aside class="specpanel" id="specpanel"></aside>
+  </div>
+  <div class="designs" id="artDlg" hidden>
+    <div class="ds-panel art-panel" role="dialog" aria-label="Add artwork">
+      <div class="ds-head"><h2>Add artwork</h2><div class="spacer"></div><button id="artClose" class="ghost" aria-label="Close">✕</button></div>
+      <div class="art-body">
+        <div class="art-col">
+          <h3>Upload a file</h3>
+          <p class="ds-hint">A logo, graphic or drawing: PNG, JPG, SVG or WebP. A transparent PNG or an SVG gives the cleanest result.</p>
+          <button id="artPick" class="primary">Choose file…</button>
+          <input id="artFile" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden>
+        </div>
+        <div class="art-col">
+          <h3>Generate with AI</h3>
+          <textarea id="artPrompt" rows="3" maxlength="600" placeholder="e.g. a small hand-drawn sun with a smiling face, burgundy"></textarea>
+          <div class="art-row"><select id="artStyle" aria-label="Style"><option value="flat">Flat graphic</option><option value="line">Line drawing</option><option value="vintage">Vintage print</option><option value="badge">Badge / emblem</option><option value="illustration">Illustration</option></select>
+          <button id="artGen" class="primary">Generate</button></div>
+          <p class="ds-hint" id="artNote">Takes about half a minute. AI artwork is a starting point: a factory needs a clean artwork file before bulk.</p>
+        </div>
+        <div class="art-preview" id="artPreview" hidden>
+          <div class="art-img"><img id="artImg" alt="Artwork preview"></div>
+          <div class="art-opts">
+            <label>Name <input id="artName" type="text" maxlength="40" value="Logo"></label>
+            <label><input id="artCut" type="checkbox"> Remove the plain background</label>
+            <label>Width on garment <input id="artW" type="number" min="0.5" max="120" step="0.5" value="10"> cm</label>
+            <label>Applied by <select id="artMethod"><option value="print">Screen print</option><option value="embroidery">Embroidery</option><option value="applique">Appliqué</option><option value="heat-transfer">Heat transfer</option><option value="dtg">Digital print</option><option value="puff">Puff print</option></select></label>
+            <label>Side <select id="artView"><option value="front">Front</option><option value="back">Back</option></select></label>
+            <button id="artPlace" class="primary">Place on garment</button>
+          </div>
+        </div>
+      </div>
+    </div>
   </div>
   <div class="designs" id="designs" hidden>
     <div class="ds-panel" role="dialog" aria-label="Your designs">

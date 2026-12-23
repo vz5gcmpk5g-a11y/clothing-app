@@ -142,6 +142,26 @@ export function startRender({ spec, front, back, mode = 'photos', frontUrl = nul
 }
 export const getJob = id => jobs.get(id);
 
+// Artwork for decoration (logo, graphic, illustration) from a description: text -> image.
+const ART_MODELS = list('FAL_ART_MODEL', 'fal-ai/nano-banana-pro,fal-ai/nano-banana,fal-ai/flux/dev');
+const ART_STYLES = {
+  flat: 'bold flat vector-style graphic with a few solid colours, crisp clean edges, suitable for screen print or embroidery',
+  line: 'clean single-colour line drawing, even line weight, no shading',
+  vintage: 'vintage distressed print look, limited colour palette, slightly worn texture inside the artwork only',
+  badge: 'embroidered badge or emblem style with a clear outline shape',
+  illustration: 'detailed full-colour illustration',
+};
+export async function generateArtwork(prompt, style = 'flat') {
+  const full = `${String(prompt).slice(0, 600)}. ${ART_STYLES[style] || ART_STYLES.flat}. One standalone piece of artwork, centred with a margin, isolated on a plain pure white background. No garment, no mockup, no model, no shadow, no border, no watermark.`;
+  const { out } = await firstWorking(ART_MODELS, model => /flux/.test(model) ? { prompt: full, image_size: 'square_hd', num_images: 1 } : { prompt: full, num_images: 1, output_format: 'png', aspect_ratio: '1:1' }, { timeout: 150000 });
+  const url = findUrl(out, isImage);
+  if (!url) throw new Error('No image returned');
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`Artwork download failed: ${r.status}`);
+  const buf = Buffer.from(await r.arrayBuffer());
+  return `data:${(r.headers.get('content-type') || 'image/png').split(';')[0]};base64,${buf.toString('base64')}`;
+}
+
 // Only proxy fal's own file hosts (lets the browser load GLBs/photos without CORS issues).
 export function allowedAsset(u) {
   try {
