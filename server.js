@@ -111,7 +111,7 @@ async function designWithClaude(messages, spec, earlier, sketch, check) {
     catch { out.spec[k] = spec?.[k] || []; }
   }
   // image artwork keeps its file, whatever the model did with those keys
-  for (const g of out.spec.graphics) { const old = (spec?.graphics || []).find(o => o.id === g.id && o.asset); if (old) { g.asset = old.asset; g.ratio = old.ratio; } else delete g.asset; }
+  for (const g of out.spec.graphics) { const old = [...(spec?.graphics || []), ...(earlier?.graphics || [])].find(o => o.id === g.id && o.asset); if (old) { g.asset = old.asset; g.ratio = old.ratio; } else delete g.asset; }
   return { reply: out.reply, changes: out.changes, spec: ensureFitShows(spec, normalize(out.spec)), engine: 'claude' };
 }
 
@@ -157,7 +157,7 @@ async function serveStatic(req, res) {
   for (const [prefix, dir] of STATIC) {
     if (!url.startsWith(prefix)) continue;
     const file = path.normalize(path.join(dir, url.slice(prefix.length)));
-    if (!file.startsWith(dir)) break;
+    if (file !== dir && !file.startsWith(dir + path.sep)) break;
     try {
       const data = await fs.readFile(file);
       res.writeHead(200, { 'content-type': MIME[path.extname(file)] || 'application/octet-stream', 'cache-control': 'no-cache' });
@@ -170,8 +170,10 @@ async function serveStatic(req, res) {
 function readJson(req, limit = 1e6) {
   return new Promise((resolve, reject) => {
     let body = '';
-    req.on('data', c => { body += c; if (body.length > limit) req.destroy(); });
-    req.on('end', () => { try { resolve(JSON.parse(body || '{}')); } catch (e) { reject(e); } });
+    let over = false;
+    req.on('data', c => { if (over) return; body += c; if (body.length > limit) { over = true; body = ''; reject(Object.assign(new Error('That is too large to send.'), { status: 413 })); req.resume(); } });
+    req.on('end', () => { if (over) return; try { resolve(JSON.parse(body || '{}')); } catch { reject(Object.assign(new Error('The request could not be read.'), { status: 400 })); } });
+    req.on('error', reject);
   });
 }
 
@@ -201,6 +203,17 @@ const readRaw = (req, limit) => new Promise((resolve, reject) => {
 
 const send = (res, code, obj) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(obj)); };
 
+// Simple per-visitor limits on the routes that cost money or guard accounts.
+const hits = new Map();
+function limited(req, name, max, minutes) {
+  const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim(), key = `${name}|${ip}`, now = Date.now();
+  const list = (hits.get(key) || []).filter(t => now - t < minutes * 60000);
+  list.push(now); hits.set(key, list);
+  if (hits.size > 5000) for (const [k, v] of hits) if (!v.length || now - v[v.length - 1] > 3600000) hits.delete(k);
+  return list.length > max;
+}
+const LIMITS = [['/api/design', 90, 10], ['/api/artwork', 25, 60], ['/api/render', 25, 60], ['/api/auth/sign', 15, 10], ['/api/shared/', 120, 10]];
+
 // Accounts, sync and share links. Returns true when the request was handled.
 async function online(req, res) {
   const url = new URL(req.url, 'http://x'), path_ = url.pathname, post = req.method === 'POST', get = req.method === 'GET';
@@ -210,11 +223,11 @@ async function online(req, res) {
   if (post && path_ === '/api/auth/signout') { const m = /^Bearer (.+)$/.exec(req.headers.authorization || ''); if (m) await db.signOut(m[1]); return send(res, 200, { ok: true }), true; }
   if (get && path_ === '/api/auth/me') { const u = await db.userOf(req); return send(res, 200, { email: u?.email || null }), true; }
   if (get && path_ === '/api/sync') { const u = await need(); return send(res, 200, { now: Date.now(), designs: await db.pullDesigns(u.id, Number(url.searchParams.get('since')) || 0), assets: await db.assetIds(u.id) }), true; }
-  if (post && path_ === '/api/sync') { const u = await need(); const { designs } = await readJson(req, 12e6); return send(res, 200, { saved: await db.pushDesigns(u.id, designs) }), true; }
+  if (post && path_ === '/api/sync') { const u = await need(); const { designs } = await readJson(req, 12e6); return send(res, 200, await db.pushDesigns(u.id, designs)), true; }
   if (post && path_ === '/api/assets') { const u = await need(); await db.putAssetRow(u.id, await readJson(req, 7e6)); return send(res, 200, { ok: true }), true; }
   const am = get && path_.match(/^\/api\/assets\/([\w-]{4,40})$/);
   if (am) { const u = await need(); const a = await db.getAsset(u.id, am[1]); return send(res, a ? 200 : 404, a || { error: 'Not found' }), true; }
-  if (post && path_ === '/api/share') { const u = await need(); const { designId, snapshot } = await readJson(req, 12e6); if (!/^[\w-]{1,40}$/.test(designId || '') || !snapshot?.spec) throw Object.assign(new Error('Nothing to share.'), { status: 400 }); return send(res, 200, { token: await db.shareDesign(u.id, designId, { spec: normalize(snapshot.spec), assets: Array.isArray(snapshot.assets) ? snapshot.assets.slice(0, 12) : [], photos: Array.isArray(snapshot.photos) ? snapshot.photos.filter(allowedAsset).slice(0, 2) : [] }) }), true; }
+  if (post && path_ === '/api/share') { const u = await need(); const { designId, snapshot } = await readJson(req, 12e6); if (!/^[\w-]{1,40}$/.test(designId || '') || !snapshot?.spec) throw Object.assign(new Error('Nothing to share.'), { status: 400 }); return send(res, 200, { token: await db.shareDesign(u.id, designId, { spec: normalize(snapshot.spec), assets: (Array.isArray(snapshot.assets) ? snapshot.assets : []).filter(a => a && /^[\w-]{4,40}$/.test(a.id || '') && typeof a.url === 'string' && a.url.length < 6e6 && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(a.url)).slice(0, 12).map(a => ({ id: a.id, url: a.url, w: +a.w || 0, h: +a.h || 0, name: String(a.name || '').slice(0, 60) })), photos: Array.isArray(snapshot.photos) ? snapshot.photos.filter(allowedAsset).slice(0, 2) : [] }) }), true; }
   if (get && path_ === '/api/share-status') { const u = await need(); return send(res, 200, { share: await db.shareStatus(u.id, url.searchParams.get('design') || '') }), true; }
   if (post && path_ === '/api/unshare') { const u = await need(); const { designId } = await readJson(req); await db.unshare(u.id, String(designId || '')); return send(res, 200, { ok: true }), true; }
   const sm = path_.match(/^\/api\/shared\/([\w-]{16,40})(?:\/(comment|resolve|measure))?$/);
@@ -223,7 +236,7 @@ async function online(req, res) {
     if (!share) return send(res, 404, { error: 'This link is no longer shared.' }), true;
     if (get && !sm[2]) return send(res, 200, share), true;
     if (post && sm[2] === 'comment') await db.addComment(sm[1], await readJson(req), share.owner);
-    else if (post && sm[2] === 'resolve') { const { id, resolved } = await readJson(req); await db.resolveComment(sm[1], id, resolved); }
+    else if (post && sm[2] === 'resolve') { if (!share.owner) return send(res, 403, { error: 'Only the brand can resolve comments.' }), true; const { id, resolved } = await readJson(req); await db.resolveComment(sm[1], id, resolved); }
     else if (post && sm[2] === 'measure') await db.addMeasures(sm[1], await readJson(req));
     else return false;
     return send(res, 200, await db.getShare(sm[1], u?.id)), true;
@@ -242,6 +255,7 @@ export const server = http.createServer(async (req, res) => {
       if (req.url === '/api/design') { const { messages, spec } = JSON.parse(body.toString() || '{}'); return send(res, 200, designOffline(messages || [], spec || null)); }
       return send(res, 503, { error: 'No internet connection: realistic photos need the online service.' });
     }
+    if (req.method === 'POST') for (const [prefix, max, minutes] of LIMITS) if (req.url.startsWith(prefix) && limited(req, prefix, max, minutes)) return send(res, 429, { error: 'Too many requests in a short time. Please wait a few minutes and try again.' });
     if (req.method === 'GET' && req.url === '/api/status') return send(res, 200, { engine: hasKey ? 'claude' : 'offline', model: hasKey ? MODEL : null, realistic: hasFal, accounts: !!db });
     if (req.method === 'POST' && req.url === '/api/design') {
       const { messages = [], spec = null, earlier = null, sketch = null, check = false } = await readJson(req, 4e6);

@@ -2,7 +2,7 @@
 // measurements checked against the spec. No account needed.
 import { normalize, gradedTable, SIZES, BASE_SIZE } from '/shared/spec.js';
 import { renderTechPack } from '/techpack.js';
-import { assets } from '/assets.js';
+import { assets, validAsset } from '/assets.js';
 import { loadPantone } from '/pantone.js';
 import { exportPdf } from '/pdf.js';
 
@@ -18,7 +18,7 @@ const call = async (path = '', body) => {
 };
 let share = null, spec = null, html = '';
 const tolOf = r => { const v = parseFloat(spec.pack?.['tol.' + r.key]); return isFinite(v) ? v : r.tol; };
-const specValue = (r, size) => { const v = parseFloat(spec.pack?.[`size.${r.key}.${size}`]); return isFinite(v) ? v : r.values[SIZES.indexOf(size)]; };
+const specValue = (r, size) => { const v = parseFloat(spec.pack?.[`size.${r.key}.${size}`]); return isFinite(v) ? v : r.values[Math.max(0, SIZES.indexOf(size))] ?? r.values[SIZES.indexOf(BASE_SIZE)]; };
 
 function fit() {            // scale the A4 pages to the column width
   const w = $('#shPack').clientWidth, page = $('#shPack .tp-page');
@@ -43,7 +43,7 @@ try {
   await loadPantone();
   share = await call();
   spec = normalize(share.snapshot.spec);
-  for (const a of share.snapshot.assets || []) if (a?.id && /^data:image\//.test(a.url || '')) assets.set(a.id, a);
+  for (const a of share.snapshot.assets || []) if (validAsset(a)) assets.set(a.id, a);
   html = renderTechPack(spec, { snapshots: (share.snapshot.photos || []).map(u => `/api/asset?u=${encodeURIComponent(u)}`) });
   $('#shPack').innerHTML = html;
   for (const el of document.querySelectorAll('#shPack [contenteditable]')) el.removeAttribute('contenteditable');

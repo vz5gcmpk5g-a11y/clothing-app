@@ -178,16 +178,29 @@ const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const r1 = v => Math.round(v * 10) / 10;
 
 // Keep a spec internally consistent so every view can draw it safely.
+// The standard garment of each type, built once (defaultSpec itself runs normalize, hence the guard).
+const STD = {}; let buildingStd = false;
+function standard(category) {
+  if (STD[category] || buildingStd) return STD[category] || null;
+  buildingStd = true;
+  try { STD[category] = defaultSpec(category); } finally { buildingStd = false; }
+  return STD[category];
+}
 export function normalize(s) {
   const spec = structuredClone(s);
   if (!CATEGORIES[spec.category]) spec.category = 'tshirt';
   spec.hoodStyle ||= 'drawcord'; spec.hoodPanels ||= '3-panel';
+  // a design saved by an older version, or an incomplete one, takes anything missing from the
+  // standard garment of its type instead of collapsing to the smallest allowed values
+  const std = standard(spec.category) || { measurements: {} };
+  for (const [k, v] of Object.entries(std)) if (spec[k] === undefined || spec[k] === null) spec[k] = structuredClone(v);
   for (const [k, vals] of Object.entries(ENUMS)) {
-    if (k in spec && !vals.includes(spec[k])) spec[k] = vals[0];
+    if (k in spec && !vals.includes(spec[k])) spec[k] = vals.includes(std[k]) ? std[k] : vals[0];
   }
   const g = CATEGORIES[spec.category].group;
-  const m = spec.measurements = { ...Object.fromEntries(Object.keys(POMS).map(k => [k, 0])), ...(spec.measurements || {}) };
-  for (const k of Object.keys(m)) m[k] = r1(Number(m[k]) || 0);
+  const m = spec.measurements = { ...Object.fromEntries(Object.keys(POMS).map(k => [k, 0])), ...(spec.measurements && typeof spec.measurements === 'object' ? spec.measurements : {}) };
+  const given = s.measurements && typeof s.measurements === 'object' ? s.measurements : {};
+  for (const k of Object.keys(m)) { const v = Number(given[k]); m[k] = Number.isFinite(v) && k in given ? r1(Math.max(0, v)) : std.measurements[k] || r1(Number(m[k]) || 0); }
   if (g === 'top' || g === 'dress') {
     m.bodyLength = clamp(m.bodyLength, 30, 160);
     m.chestWidth = clamp(m.chestWidth, 30, 90);
@@ -244,7 +257,7 @@ export function normalize(s) {
   // costing sheet entries (numbers and short texts typed by the designer)
   spec.costing = Object.fromEntries(Object.entries(spec.costing && typeof spec.costing === 'object' ? spec.costing : {}).filter(([k, v]) => /^[\w.:-]{1,60}$/.test(k) && (typeof v === 'string' || typeof v === 'number')).slice(0, 200).map(([k, v]) => [k, String(v).slice(0, 60)]));
   spec.pack = Object.fromEntries(Object.entries(spec.pack && typeof spec.pack === 'object' ? spec.pack : {})
-    .filter(([k, v]) => typeof v === 'string' && k.length <= 80).slice(0, 150).map(([k, v]) => [k, v.slice(0, 400)]));
+    .filter(([k, v]) => typeof v === 'string' && k.length <= 80).slice(0, 600).map(([k, v]) => [k, v.slice(0, 400)]));
   spec.constructionNotes = Array.isArray(spec.constructionNotes) ? spec.constructionNotes.filter(Boolean) : [];
   spec.extraTrims = Array.isArray(spec.extraTrims) ? spec.extraTrims.filter(t => t && t.item) : [];
   spec.gsm = clamp(Math.round(Number(spec.gsm) || 180), 60, 700);

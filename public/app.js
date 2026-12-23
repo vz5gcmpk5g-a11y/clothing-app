@@ -2,7 +2,7 @@ import { CATEGORIES, ENUMS, POMS, defaultSpec, normalize, applyFit, group, grade
 import { renderFlats } from './sketch.js';
 import { createModelView } from './model-view.js';
 import { renderTechPack } from './techpack.js';
-import { assets, loadAssets, putAsset, dropAssets } from '/assets.js';
+import { assets, loadAssets, putAsset, dropAssets, validAsset } from '/assets.js';
 
 import { renderCosting } from './costing.js';
 import { exportPdf } from './pdf.js';
@@ -38,12 +38,20 @@ function loadLib() {
     const first = old?.spec ? { ...blank(), ...old, id: newId() } : blank();
     l = { current: first.id, designs: [first] };
   }
+  // designs saved by an older version get any missing fields filled in, so every view can draw them
+  l.designs = l.designs.filter(d => d && typeof d === 'object' && typeof d.id === 'string');
+  for (const d of l.designs) {
+    d.messages = Array.isArray(d.messages) ? d.messages : [];
+    d.revisions = (Array.isArray(d.revisions) ? d.revisions : []).filter(r => r && r.spec);
+    try { if (d.spec) d.spec = normalize(d.spec); for (const r of d.revisions) r.spec = normalize(r.spec); } catch { d.spec = null; d.revisions = []; }
+  }
+  if (!l.designs.length) { const first = blank(); l = { ...l, current: first.id, designs: [first] }; }
   return l;
 }
 let warnedFull = false;
 let cloud = null;                // online account and sync, set up further down
 function save(touch = true) {           // touch = the open design's content changed (false: only which design is open, or the list)
-  if (touch) state.updated = Date.now();
+  if (touch) state.updated = Math.max(Date.now(), (state.updated || 0) + 1);      // always newer than the version it was made from, whatever this device's clock says
   lib.current = state.id;
   for (const d of lib.designs) {   // keep each design's history bounded so many designs fit in browser storage
     if (d.revisions.length > 30) d.revisions.splice(0, d.revisions.length - 30);
@@ -164,8 +172,7 @@ async function checkDrawing(designId, spec) {
 function applySpec(spec, note) {
   const prev = state.spec;
   state.spec = normalize(spec);
-  if (prev && !Object.keys(state.spec.pack).length) state.spec.pack = { ...prev.pack };
-  if (prev && !Object.keys(state.spec.costing).length) state.spec.costing = { ...prev.costing };       // prices typed in the costing sheet too   // typed tech pack fields stay with the design
+  if (prev) { state.spec.pack = { ...prev.pack }; state.spec.costing = { ...prev.costing }; }   // fields typed in the tech pack and costing sheet always stay, also when typed while the AI was working
   if (!prev) { state.spec.name = uniqueName(state.spec.name); state.spec.pack = { ...brandDefaults(), ...state.spec.pack }; }
   state.revisions.push({ spec: state.spec, note, time: Date.now() });
   if (state.revisions.length > 60) state.revisions.splice(0, state.revisions.length - 60);
@@ -368,9 +375,9 @@ $('#undoBtn').onclick = () => {
   if (state.revisions.length < 2) return;
   const prev = state.spec;
   const undone = state.revisions.pop();
-  const pk = state.spec?.pack;
+  const pk = state.spec?.pack, cs = state.spec?.costing;
   state.spec = state.revisions[state.revisions.length - 1].spec;
-  if (pk) state.spec.pack = pk;   // typed tech pack fields are not part of undo
+  if (pk) state.spec.pack = pk; if (cs) state.spec.costing = cs;   // typed tech pack fields are not part of undo
   state.messages.push({ role: 'assistant', content: `Undid: ${undone.note}` });
   save(); renderAll(prev); renderChat();
 };
@@ -684,6 +691,8 @@ let artDraft = null;            // { url, w, h, original } while the dialog is o
 const loadImage = src => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('That image could not be read.')); i.src = src; });
 // Fit inside 1400 px and store as PNG (keeps transparency); optionally cut away a plain background
 // by flood-filling from the edges, so white areas inside the artwork stay.
+// PNG keeps edges crisp; a large photographic image is stored as WebP instead so it stays small enough to save and sync
+const smallUrl = c => { const png = c.toDataURL('image/png'); if (png.length < 2.5e6) return png; const webp = c.toDataURL('image/webp', 0.9); return webp.startsWith('data:image/webp') && webp.length < png.length ? webp : png; };
 async function prepareArt(src, cut) {
   const img = await loadImage(src);
   const iw = img.naturalWidth || 1000, ih = img.naturalHeight || 1000, k = Math.min(1, 1400 / Math.max(iw, ih));
@@ -710,9 +719,9 @@ async function prepareArt(src, cut) {
     g.putImageData(im, 0, 0);
     const c2 = document.createElement('canvas'); c2.width = x1 - x0 + 1; c2.height = y1 - y0 + 1;
     c2.getContext('2d').drawImage(c, x0, y0, c2.width, c2.height, 0, 0, c2.width, c2.height);
-    return { url: c2.toDataURL('image/png'), w: c2.width, h: c2.height };
+    return { url: smallUrl(c2), w: c2.width, h: c2.height };
   }
-  return { url: c.toDataURL('image/png'), w: c.width, h: c.height };
+  return { url: smallUrl(c), w: c.width, h: c.height };
 }
 async function showArtDraft(original, cut, name) {
   try {
@@ -943,7 +952,7 @@ function deleteDesign(id) {
   const d = lib.designs.find(x => x.id === id);
   if (!d || !confirm(`Delete "${d.spec?.name || 'Untitled'}"? This can't be undone.`)) return;
   lib.designs.splice(lib.designs.indexOf(d), 1);
-  (lib.deleted ||= {})[id] = Date.now();          // so the deletion reaches the online copy and other devices
+  (lib.deleted ||= {})[id] = Math.max(Date.now(), (d.updated || 0) + 1);          // so the deletion reaches the online copy and other devices
   selected.delete(id);
   if (!lib.designs.length) lib.designs.push(blank());
   if (d === state) openDesign(lib.designs[0].id); else save(false);
@@ -964,7 +973,7 @@ function renderDesigns() {
   $('#dsPdf').disabled = !selected.size;
   $('#dsAll').textContent = list.length && selected.size === list.length ? 'Clear selection' : 'Select all';
   $('#dsGrid').innerHTML = list.length ? list.map(d => `
-    <div class="ds-card ${d.id === state.id ? 'current' : ''} ${selected.has(d.id) ? 'sel' : ''}" data-id="${d.id}">
+    <div class="ds-card ${d.id === state.id ? 'current' : ''} ${selected.has(d.id) ? 'sel' : ''}" data-id="${esc(d.id)}">
       <label class="ds-check" title="Include in tech pack"><input type="checkbox" ${selected.has(d.id) ? 'checked' : ''}></label>
       <div class="ds-thumb" data-act="open">${thumb(d)}</div>
       <div class="ds-meta"><b>${esc(d.spec.name)}</b><span>${esc(d.spec.styleNumber)} · ${esc(CATEGORIES[d.spec.category].label)}${d.id === state.id ? ' · open now' : ''}</span>
@@ -1003,14 +1012,15 @@ $('#dsFile').onchange = async e => {
   if (!file) return;
   let data = null;
   try { data = JSON.parse(await file.text()); } catch { /* not JSON */ }
-  const incoming = (data?.app === 'garment-studio' && Array.isArray(data.designs) ? data.designs : []).filter(d => d && d.spec && typeof d.id === 'string');
+  const incoming = (data?.app === 'garment-studio' && Array.isArray(data.designs) ? data.designs : []).filter(d => d && d.spec && typeof d.id === 'string' && /^[\w-]{1,40}$/.test(d.id));
   if (!incoming.length) return alert('That file has no Garment Studio designs in it.');
-  for (const x of Array.isArray(data.assets) ? data.assets : []) if (x && typeof x.id === 'string' && /^data:image\//.test(x.url || '') && !assets.has(x.id)) await putAsset({ id: x.id, url: x.url, w: +x.w || 0, h: +x.h || 0, name: String(x.name || '') });
+  for (const x of Array.isArray(data.assets) ? data.assets : []) if (validAsset(x) && !assets.has(x.id)) await putAsset(x);
   let added = 0, updated = 0;
   for (const d of incoming) {
     const clean = { ...blank(), ...d, spec: normalize(d.spec), revisions: Array.isArray(d.revisions) ? d.revisions.filter(r => r && r.spec) : [], messages: Array.isArray(d.messages) ? d.messages : [] };
     const i = lib.designs.findIndex(o => o.id === clean.id);
-    if (i < 0) { lib.designs.push(clean); added++; }
+    const gone = lib.deleted?.[clean.id] || 0; if (lib.deleted) delete lib.deleted[clean.id];                 // brought back on purpose
+    if (i < 0) { clean.updated = Math.max(Date.now(), (clean.updated || 0) + 1, gone + 1); lib.designs.push(clean); added++; }
     else if ((clean.updated || 0) > (lib.designs[i].updated || 0) && clean.id !== state.id) { lib.designs[i] = clean; updated++; }
   }
   save(); renderDesigns();
@@ -1092,6 +1102,19 @@ renderChat();
         } else if (r.updated === local.updated) synced[r.id] = r.updated;
       }
       lastPull = remote.now - 5000;
+      // show and store the merged result straight away, before any more waiting, so an edit made
+      // during the rest of the sync is made on the design that is really in the list
+      if (changedHere) {
+        if (!lib.designs.length) lib.designs.push(blank());
+        if (!state.spec && !busy && lib.designs.some(d => d.spec)) {        // this device only had the empty starter design: open the latest real one
+          const empty = state; state = [...lib.designs].filter(d => d.spec).sort((p, q) => (q.updated || 0) - (p.updated || 0))[0];
+          if (!empty.messages.length && lib.designs.includes(empty)) lib.designs.splice(lib.designs.indexOf(empty), 1);
+          lib.current = state.id; closePart(); renderChat(); renderAll();
+        } else if (reopen || !lib.designs.includes(state)) { state = lib.designs.find(d => d.id === state.id) || lib.designs[0]; lib.current = state.id; closePart(); renderChat(); renderAll(); }
+        try { localStorage.setItem(LIB, JSON.stringify(lib)); } catch { /* full */ }
+        updateDesignsBtn(); if (!$('#designs').hidden) renderDesigns();
+        changedHere = false;
+      }
       // 2. artwork images: fetch the ones missing here, send the ones missing online
       const online = new Set(remote.assets), used = usedAssets();
       for (const id of used) if (!assets.has(id) && online.has(id)) { try { await putAsset(await api(`/api/assets/${id}`)); changedHere = true; } catch { /* next time */ } }
@@ -1099,18 +1122,16 @@ renderChat();
       // 3. send what changed here
       const out = lib.designs.filter(d => d.spec && (d.updated || 0) > (synced[d.id] || 0)).map(d => ({ id: d.id, updated: d.updated, data: d }));
       for (const [id, t] of Object.entries(lib.deleted || {})) if ((synced[id] || 0) < t && !lib.designs.some(d => d.id === id)) out.push({ id, updated: t, deleted: true });
-      for (let i = 0; i < out.length; i += 8) { const part = out.slice(i, i + 8); await api('/api/sync', { designs: part }); for (const d of part) synced[d.id] = d.updated; }
-      localStorage.setItem(SYNCED, JSON.stringify(synced));
-      if (changedHere) {
-        if (!lib.designs.length) lib.designs.push(blank());
-        if (!state.spec && !busy && lib.designs.some(d => d.spec)) {        // this device only had the empty starter design: open the latest real one
-          const empty = state; state = [...lib.designs].filter(d => d.spec).sort((p, q) => (q.updated || 0) - (p.updated || 0))[0];
-          if (!empty.messages.length) lib.designs.splice(lib.designs.indexOf(empty), 1);
-          lib.current = state.id; renderChat(); renderAll();
-        } else if (reopen || !lib.designs.includes(state)) { state = lib.designs.find(d => d.id === state.id) || lib.designs[0]; lib.current = state.id; renderChat(); renderAll(); }
-        try { localStorage.setItem(LIB, JSON.stringify(lib)); } catch { /* full */ }
-        updateDesignsBtn(); if (!$('#designs').hidden) renderDesigns();
+      for (let i = 0; i < out.length; i += 8) {
+        const part = out.slice(i, i + 8), ans = await api('/api/sync', { designs: part }), no = new Map((ans.rejected || []).map(r => [r.id, r.updated]));
+        for (const d of part) if (!no.has(d.id)) synced[d.id] = d.updated;
+        // not accepted because the online copy carries a later time (another device's clock runs ahead):
+        // this change was made after that copy was seen, so stamp it just past it and send it again
+        for (const [id, at] of no) { const d = lib.designs.find(o => o.id === id); if (d) d.updated = at + 1; else if (lib.deleted?.[id]) lib.deleted[id] = at + 1; again = true; }
+        if (no.size) try { localStorage.setItem(LIB, JSON.stringify(lib)); } catch { /* full */ }
       }
+      try { localStorage.setItem(SYNCED, JSON.stringify(synced)); } catch { /* full */ }
+      if (changedHere) renderSketch();                // artwork images arrived
       status = '';
     } catch (e) { status = session ? 'Sync paused' : ''; console.warn('sync', e.message); }
     running = false; paint();
@@ -1131,13 +1152,14 @@ renderChat();
     try {
       session = await api(`/api/auth/${mode}`, { email, pass });
       localStorage.setItem(SESSION, JSON.stringify(session)); $('#acctPass').value = '';
+      synced = {}; localStorage.removeItem(SYNCED); lastPull = 0;            // a different account starts with nothing marked as saved
       $('#acctDlg').hidden = true; lastPull = 0; paint(); sync();
     } catch (e) { $('#acctErr').textContent = e.message; }
   };
   $('#acctSignIn').onclick = () => enter('signin');
   $('#acctSignUp').onclick = () => enter('signup');
   $('#acctSync').onclick = () => { $('#acctDlg').hidden = true; lastPull = 0; sync(); };
-  $('#acctOut').onclick = async () => { try { await api('/api/auth/signout', {}); } catch { /* offline */ } session = null; localStorage.removeItem(SESSION); $('#acctDlg').hidden = true; paint(); };
+  $('#acctOut').onclick = async () => { try { await api('/api/auth/signout', {}); } catch { /* offline */ } session = null; localStorage.removeItem(SESSION); synced = {}; localStorage.removeItem(SYNCED); lastPull = 0; $('#acctDlg').hidden = true; paint(); };
 
   fetch('/api/status').then(r => r.json()).then(s => { available = !!s.accounts; paint(); if (available && session) sync(); }).catch(() => {});
   setInterval(() => { if (document.visibilityState === 'visible') sync(); }, 45000);

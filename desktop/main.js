@@ -93,7 +93,7 @@ async function collectOldDesigns() {
         if (!lib || !Array.isArray(lib.designs)) lib = { current: null, designs: [] };
         const fresh = !lib.designs.length;
         const untouched = d => (d.messages || []).length === 0 && (d.revisions || []).length <= 1;
-        if (lib.designs.every(untouched) && found.some(v => v[0])) lib.designs = [];      // only the blank starter design: replace it
+        if (lib.designs.every(untouched) && found.some(v => { try { return JSON.parse(v[0]).designs.some(d => d && d.id && d.spec); } catch { return false; } })) lib.designs = [];      // only the blank starter design: replace it
         let latest = null;
         for (const [raw, brand] of found) {
           if (brand && !localStorage.getItem(K[1])) localStorage.setItem(K[1], brand);

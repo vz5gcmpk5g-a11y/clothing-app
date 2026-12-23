@@ -2,6 +2,10 @@
 // so they live in the browser's database and are kept in memory while the app is open.
 const DB = 'garment-studio-assets', STORE = 'assets';
 export const assets = new Map();          // id -> { id, url (data URL), w, h, name }
+// Only a plain base64 image is ever accepted as artwork: the URL is placed into pages as-is, so
+// anything else (quotes, scripts, other schemes) must never get in, whatever file or server sent it.
+export const validAsset = a => !!a && typeof a.id === 'string' && /^[\w-]{4,40}$/.test(a.id) && typeof a.url === 'string' && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(a.url);
+const tidy = a => ({ id: a.id, url: a.url, w: Number(a.w) || 0, h: Number(a.h) || 0, name: String(a.name || '').slice(0, 60) });
 
 const open = () => new Promise((res, rej) => {
   const r = indexedDB.open(DB, 1);
@@ -14,10 +18,11 @@ const tx = async (mode, fn) => {
 };
 
 export async function loadAssets() {
-  try { for (const a of await tx('readonly', s => s.getAll()) || []) assets.set(a.id, a); } catch { /* private window: artwork lasts for this visit only */ }
+  try { for (const a of await tx('readonly', s => s.getAll()) || []) if (validAsset(a)) assets.set(a.id, tidy(a)); } catch { /* private window: artwork lasts for this visit only */ }
 }
 export async function putAsset(a) {
-  assets.set(a.id, a);
+  if (!validAsset(a)) throw new Error('That artwork image could not be used.');
+  a = tidy(a); assets.set(a.id, a);
   try { await tx('readwrite', s => s.put(a)); } catch { /* kept in memory */ }
   return a;
 }

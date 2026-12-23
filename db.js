@@ -2,6 +2,7 @@
 // Without DATABASE_URL none of this is loaded and the app keeps designs in the browser only.
 import crypto from 'node:crypto';
 import pg from 'pg';
+import { SIZES } from './shared/spec.js';
 
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 5, idleTimeoutMillis: 30000 });
 pool.on('error', e => console.error('db', e.message));
@@ -60,20 +61,22 @@ export async function pullDesigns(userId, since = 0) {
   return d.rows.map(r => ({ id: r.id, updated: Number(r.updated), deleted: r.deleted, data: r.deleted ? null : r.data }));
 }
 export async function pushDesigns(userId, list) {
-  let saved = 0;
+  let saved = 0; const rejected = [];
   for (const d of (Array.isArray(list) ? list : []).slice(0, 200)) {
     if (!d || typeof d.id !== 'string' || !/^[\w-]{1,40}$/.test(d.id) || !Number.isFinite(d.updated)) continue;
     const r = await q(`insert into designs (user_id, id, data, updated, deleted, synced) values ($1, $2, $3, $4, $5, $6)
       on conflict (user_id, id) do update set data = excluded.data, updated = excluded.updated, deleted = excluded.deleted, synced = excluded.synced where designs.updated < excluded.updated`,
       [userId, d.id, d.deleted ? null : JSON.stringify(d.data), Math.round(d.updated), !!d.deleted, Date.now()]);
     saved += r.rowCount;
+    // not saved because the online copy is newer: tell the device, so it fetches that copy instead of believing it is saved
+    if (!r.rowCount) { const at = Number((await q('select updated from designs where user_id = $1 and id = $2', [userId, d.id])).rows[0]?.updated); if (at > Math.round(d.updated)) rejected.push({ id: d.id, updated: at }); }
   }
-  return saved;
+  return { saved, rejected };
 }
 export async function assetIds(userId) { return (await q('select id from assets where user_id = $1', [userId])).rows.map(r => r.id); }
 export async function getAsset(userId, id) { return (await q('select data from assets where user_id = $1 and id = $2', [userId, id])).rows[0]?.data || null; }
 export async function putAssetRow(userId, a) {
-  if (!a || !/^[\w-]{4,40}$/.test(a.id || '') || !/^data:image\/(png|jpeg|webp);base64,/.test(a.url || '') || a.url.length > 6e6) throw fail('That artwork image could not be saved.');
+  if (!a || !/^[\w-]{4,40}$/.test(a.id || '') || typeof a.url !== 'string' || !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(a.url) || a.url.length > 6e6) throw fail('That artwork image could not be saved.');
   await q('insert into assets (user_id, id, data) values ($1, $2, $3) on conflict (user_id, id) do nothing', [userId, a.id, JSON.stringify({ id: a.id, url: a.url, w: +a.w || 0, h: +a.h || 0, name: String(a.name || '').slice(0, 60) })]);
 }
 
@@ -111,5 +114,6 @@ export async function addMeasures(token, { by, label, size, vals }) {
   const clean = Object.fromEntries(Object.entries(vals && typeof vals === 'object' ? vals : {}).filter(([k, v]) => /^[a-zA-Z]{2,30}$/.test(k) && Number.isFinite(Number(v)) && Number(v) > 0 && Number(v) < 400).slice(0, 40).map(([k, v]) => [k, Math.round(Number(v) * 10) / 10]));
   if (!Object.keys(clean).length) throw fail('Enter at least one measurement.');
   if ((await q('select count(*)::int as n from share_measures where token = $1', [token])).rows[0].n >= 60) throw fail('This link has reached its sample limit.');
-  await q('insert into share_measures (token, by, label, size, vals) values ($1, $2, $3, $4, $5)', [token, short(by, 60) || 'Factory', short(label, 60) || 'Sample', short(size, 8) || 'M', JSON.stringify(clean)]);
+  if (!SIZES.includes(size)) throw fail('Choose a size from the list.');
+  await q('insert into share_measures (token, by, label, size, vals) values ($1, $2, $3, $4, $5)', [token, short(by, 60) || 'Factory', short(label, 60) || 'Sample', size, JSON.stringify(clean)]);
 }

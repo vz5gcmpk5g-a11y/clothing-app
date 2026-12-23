@@ -38,24 +38,6 @@ export function renderTechPack(spec, { revisions = [], snapshots = [] } = {}) {
   const footer = () => `<footer class="tp-foot"><span>Confidential. All measurements in cm. Widths are flat measurements.</span><span>Page @@N@@ / @@T@@</span></footer>`;
   const tbl = (cls, head, rows) => `<table class="${cls}"><thead><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
 
-  const features = [
-    ['Category', CATEGORIES[spec.category].label], ['Fit', cap(spec.fit)], ['Fabric', `${spec.fabric}, ${spec.gsm} gsm`],
-    spec.neckline !== 'none' && ['Neckline', cap(spec.neckline)], spec.hood && ['Hood', `${HOOD_STYLES[spec.hoodStyle]}, ${spec.hoodPanels}`],
-    spec.sleeve !== 'none' && ['Sleeve', cap(spec.sleeve)], spec.cuffs !== 'none' && ['Cuffs', cap(spec.cuffs)],
-    spec.closure !== 'none' && ['Closure', cap(spec.closure)], spec.pocket !== 'none' && ['Pockets', cap(spec.pocket)],
-    spec.waistband !== 'none' && ['Waistband', cap(spec.waistband)], ['Hem', cap(spec.hemFinish)],
-  ].filter(Boolean);
-  // details and artwork are listed in full on later pages; page 1 only has room for a few
-  const extras = [
-    ...(spec.details || []).map(e => ['Detail', `${e.name} - ${detailPlacementText(spec, e)}`]),
-    ...(spec.graphics || []).map(e => [ART_METHODS[e.method].label, `"${e.text}" - ${graphicPlacementText(spec, e)}`]),
-  ];
-  const lines = (s, per) => Math.max(1, Math.ceil(String(s).length / per));
-  let room = (snapshots.length ? 8 : 20) - features.reduce((n, [, v]) => n + lines(v, 30), 0);
-  let shown = 0;
-  for (const row of extras) { const n = lines(row[1], 30); if (n > room - (extras.length - shown > 1 ? 2 : 0)) break; features.push(row); room -= n; shown++; }
-  if (shown < extras.length) features.push(['More', `${extras.length - shown} more detail${extras.length - shown > 1 ? 's' : ''} and artwork items: see the construction notes and the artwork page`]);
-
   // Every colour used in the design, in one list for the colourway block
   const colours = [];
   const addColour = (hex, use) => {
@@ -71,6 +53,25 @@ export function renderTechPack(spec, { revisions = [], snapshots = [] } = {}) {
   for (const e of spec.graphics || []) addColour(e.color, 'Artwork');
   addColour(spec.stitchColor, 'Stitching');
   const pantone = hex => pack['pantone.' + hex.toUpperCase()] ?? pantoneText(hex);
+  const features = [
+    ['Category', CATEGORIES[spec.category].label], ['Fit', cap(spec.fit)], ['Fabric', `${spec.fabric}, ${spec.gsm} gsm`],
+    spec.neckline !== 'none' && ['Neckline', cap(spec.neckline)], spec.hood && ['Hood', `${HOOD_STYLES[spec.hoodStyle]}, ${spec.hoodPanels}`],
+    spec.sleeve !== 'none' && ['Sleeve', cap(spec.sleeve)], spec.cuffs !== 'none' && ['Cuffs', cap(spec.cuffs)],
+    spec.closure !== 'none' && ['Closure', cap(spec.closure)], spec.pocket !== 'none' && ['Pockets', cap(spec.pocket)],
+    spec.waistband !== 'none' && ['Waistband', cap(spec.waistband)], ['Hem', cap(spec.hemFinish)],
+  ].filter(Boolean);
+  // details and artwork are listed in full on later pages; page 1 only has room for a few
+  const extras = [
+    ...(spec.details || []).map(e => ['Detail', `${e.name} - ${detailPlacementText(spec, e)}`]),
+    ...(spec.graphics || []).map(e => [ART_METHODS[e.method].label, `"${e.text}" - ${graphicPlacementText(spec, e)}`]),
+  ];
+  const lines = (s, per) => Math.max(1, Math.ceil(String(s).length / per));
+  const swatches = colours.slice(0, 7);            // page 1 lists up to 7 colours, one line each; the rest are in the bill of materials
+  let room = (snapshots.length ? 8 : 20) + 5 - Math.ceil((swatches.length + (colours.length > 7 ? 1 : 0)) * 1.25) - features.reduce((n, [, v]) => n + lines(v, 30), 0);
+  let shown = 0;
+  for (const row of extras) { const n = lines(row[1], 30); if (n > room - (extras.length - shown > 1 ? 2 : 0)) break; features.push(row); room -= n; shown++; }
+  if (shown < extras.length) features.push(['More', `${extras.length - shown} more detail${extras.length - shown > 1 ? 's' : ''} and artwork items: see the construction notes and the artwork page`]);
+
 
   // Page 1: overview
   const info = [
@@ -90,7 +91,7 @@ export function renderTechPack(spec, { revisions = [], snapshots = [] } = {}) {
         <table class="tp-kv">${features.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join('')}</table>
         <h4>Colourway ${ed('colourway', '', 'Colourway name')}</h4>
         <div class="tp-swatches">
-          ${colours.map(c => `<div><span style="background:${c.hex}"></span>${esc(c.uses.join(', '))}<br><code>${c.hex}</code><br>${ed('pantone.' + c.hex, pantoneText(c.hex), 'Pantone ref')}</div>`).join('')}
+          ${swatches.map(c => `<div><span style="background:${c.hex}"></span><b>${esc(c.uses.slice(0, 2).join(', ').slice(0, 26))}</b> <code>${c.hex}</code> ${ed('pantone.' + c.hex, pantoneText(c.hex), 'Pantone ref')}</div>`).join('')}${colours.length > 7 ? `<div>+ ${colours.length - 7} more colours: see the bill of materials</div>` : ''}
         </div>
         <p class="tp-small">Hex codes are screen references only. Pantone TCX references are the nearest match to the screen colour: confirm against the physical swatch book, then match bulk to an approved lab dip.</p>
       </aside>
