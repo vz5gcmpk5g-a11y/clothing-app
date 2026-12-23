@@ -73,10 +73,18 @@ Rules:
 - constructionNotes: concise factory instructions (seam types, stitch, finishes) for anything specific to this design, especially details the drawing cannot show. extraTrims: a STRING that contains a JSON array ("[]" when there are none) of objects with the keys item, spec, color, placement, for trims beyond the obvious (main fabric, rib, zips, buttons, labels and thread are added automatically).
 - reply: one or two friendly sentences to the designer saying what you changed. If you changed anything they did not literally ask for, name it. Do not mention internal field names or housekeeping. changes: short bullet list of changes, e.g. "Sleeve length: 62 -> 59 cm".`;
 
-async function designWithClaude(messages, spec, earlier) {
+const CHECK = `Check your own work. Above is the designer's latest request, and "Current spec" is the spec you returned for it. The attached image is the sketch the app drew from that spec (front and back).
+Compare the drawing and the spec with what the designer asked for in their latest request, point by point.
+- If everything asked for is there and nothing else changed, return the spec exactly as it is, with changes [] and reply "".
+- If something asked for is missing, wrong or drawn in the wrong place, and the spec can fix it, return the corrected spec, list each fix in changes, and write one short sentence in reply saying what you corrected.
+- Do not make any change the designer did not ask for. Do not restyle. If the drawing simply cannot show something (it is in the notes), that is fine: leave it.`;
+
+async function designWithClaude(messages, spec, earlier, sketch, check) {
   const convo = messages.slice(-30).map(m => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: String(m.content) }));
   const last = convo.pop();
-  convo.push({ role: 'user', content: `Current spec:\n${JSON.stringify(spec ?? defaultSpec('tshirt'))}\n${earlier ? `\nEarlier version of this design (it was a different garment type before the last type change; use it only to restore from):\n${JSON.stringify(earlier)}\n` : ''}\nDesigner request: ${last.content}` });
+  const img = /^data:image\/(png|jpeg);base64,/.test(sketch || '') ? { type: 'image', source: { type: 'base64', media_type: sketch.slice(5, sketch.indexOf(';')), data: sketch.slice(sketch.indexOf(',') + 1) } } : null;
+  const lead = check ? `${CHECK}\n\n` : img ? 'The attached image is the sketch the designer is looking at right now, drawn from the current spec (front and back).\n\n' : '';
+  convo.push({ role: 'user', content: [...(img ? [img] : []), { type: 'text', text: `${lead}Current spec:\n${JSON.stringify(spec ?? defaultSpec('tshirt'))}\n${earlier ? `\nEarlier version of this design (it was a different garment type before the last type change; use it only to restore from):\n${JSON.stringify(earlier)}\n` : ''}\n${check ? "Designer's latest request" : 'Designer request'}: ${last.content}` }] });
   while (convo.length && convo[0].role !== 'user') convo.shift();
 
   const response = await client.beta.messages.create({
@@ -95,10 +103,13 @@ async function designWithClaude(messages, spec, earlier) {
   // details come back as a JSON string (keeps the response format small); keep the old ones if it does not parse
   try { const d = JSON.parse(out.spec.details || '[]'); out.spec.details = Array.isArray(d) ? d : []; }
   catch { out.spec.details = spec?.details || []; }
+  out.spec.pack = spec?.pack || {};
   for (const k of ['graphics', 'extraTrims']) {
     try { const d = JSON.parse(out.spec[k] || '[]'); out.spec[k] = Array.isArray(d) ? d : []; }
     catch { out.spec[k] = spec?.[k] || []; }
   }
+  // image artwork keeps its file, whatever the model did with those keys
+  for (const g of out.spec.graphics) { const old = (spec?.graphics || []).find(o => o.id === g.id && o.asset); if (old) { g.asset = old.asset; g.ratio = old.ratio; } else delete g.asset; }
   return { reply: out.reply, changes: out.changes, spec: ensureFitShows(spec, normalize(out.spec)), engine: 'claude' };
 }
 
@@ -183,11 +194,12 @@ export const server = http.createServer(async (req, res) => {
     }
     if (req.method === 'GET' && req.url === '/api/status') return send(res, 200, { engine: hasKey ? 'claude' : 'offline', model: hasKey ? MODEL : null, realistic: hasFal });
     if (req.method === 'POST' && req.url === '/api/design') {
-      const { messages = [], spec = null, earlier = null } = await readJson(req);
+      const { messages = [], spec = null, earlier = null, sketch = null, check = false } = await readJson(req, 4e6);
       if (!messages.length) return send(res, 400, { error: 'No message' });
       if (client) {
-        try { return send(res, 200, await designWithClaude(messages, spec, earlier && typeof earlier === 'object' ? normalize(earlier) : null)); }
+        try { return send(res, 200, await designWithClaude(messages, spec, earlier && typeof earlier === 'object' ? normalize(earlier) : null, sketch, !!check)); }
         catch (e) {
+          if (check) return send(res, 200, { reply: '', changes: [], spec, engine: 'claude' });
           console.error('Claude error, using offline parser:', e.message);
           const out = designOffline(messages, spec);
           out.reply = `(AI unavailable: ${e.message}) ` + out.reply;

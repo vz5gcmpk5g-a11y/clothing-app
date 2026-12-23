@@ -101,17 +101,55 @@ async function send(text) {
   try {
     const res = await fetch('/api/design', {
       method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ messages: state.messages.map(({ role, content }) => ({ role, content })), spec: state.spec, earlier: earlierDesign() }),
+      body: JSON.stringify({ messages: state.messages.map(({ role, content }) => ({ role, content })), spec: state.spec, earlier: earlierDesign(), sketch: state.spec ? await sketchShot(state.spec) : null }),
     });
     const out = await res.json();
     if (!res.ok) throw new Error(out.error || res.statusText);
     state.messages.push({ role: 'assistant', content: out.reply, changes: out.changes });
-    if (out.changes?.length || !state.spec) applySpec(out.spec, out.changes?.join('; ') || text);
+    const changed = out.changes?.length || !state.spec;
+    if (changed) applySpec(out.spec, out.changes?.join('; ') || text);
+    if (changed && out.engine === 'claude') checkDrawing(state.id, state.spec);          // runs in the background
   } catch (e) {
     state.messages.push({ role: 'assistant', content: `Something went wrong: ${e.message}` });
   }
   busy = false; $('#sendBtn').disabled = false; $('#loading').classList.remove('show');
   save(); renderChat();
+}
+
+// A small picture of the sketch (front and back), so the AI can see what the designer sees.
+async function sketchShot(spec) {
+  try {
+    let svg = renderFlats(spec, { mode: 'color', dims: false });
+    const [, , vw, vh] = svg.match(/viewBox="([^"]+)"/)[1].split(' ').map(Number);
+    const W = 1100, H = Math.round(W * vh / vw);
+    svg = svg.replace('width="100%" height="100%"', `width="${W}" height="${H}"`);
+    const img = new Image();
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    await img.decode();
+    const c = document.createElement('canvas'); c.width = W; c.height = H;
+    const g = c.getContext('2d'); g.fillStyle = '#ffffff'; g.fillRect(0, 0, W, H); g.drawImage(img, 0, 0, W, H);
+    return c.toDataURL('image/jpeg', 0.82);
+  } catch { return null; }
+}
+// After each AI change, the AI looks at the sketch that was actually drawn and corrects itself if
+// something that was asked for did not come out. The designer keeps working meanwhile.
+async function checkDrawing(designId, spec) {
+  const design = lib.designs.find(d => d.id === designId);
+  const sketch = await sketchShot(spec);
+  if (!design || !sketch) return;
+  $('#checking')?.classList.add('show');
+  try {
+    const res = await fetch('/api/design', { method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ messages: design.messages.filter(m => m.role === 'user' || m.content).map(({ role, content }) => ({ role, content })).slice(0, -1), spec, sketch, check: true }) });
+    const out = await res.json();
+    // only apply if the designer has not changed the design in the meantime
+    if (res.ok && out.changes?.length && out.engine === 'claude' && state.id === designId && state.spec === spec && !busy) {
+      state.messages.push({ role: 'assistant', content: `I checked the drawing and corrected it: ${out.reply || out.changes.join('; ')}`, changes: out.changes });
+      applySpec(out.spec, `Checked: ${out.changes.join('; ')}`);
+      renderChat();
+    }
+  } catch { /* the check is a bonus; ignore failures */ }
+  $('#checking')?.classList.remove('show');
 }
 
 // ---------------------------------------------------------------------------

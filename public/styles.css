@@ -286,3 +286,4 @@ image.gfx, rect.gfx { cursor: move; }
 .tp-artsheet figcaption { font-size: 2.7mm; text-align: center; line-height: 1.35; }
 @media (max-width: 700px) { .art-body, .art-preview { grid-template-columns: 1fr; } }
 .tp-note { font-size: 2.8mm; color: #555; margin: 1mm 0 2mm; }
+.loading.checking { top: 104px; }
