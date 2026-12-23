@@ -287,3 +287,16 @@ image.gfx, rect.gfx { cursor: move; }
 @media (max-width: 700px) { .art-body, .art-preview { grid-template-columns: 1fr; } }
 .tp-note { font-size: 2.8mm; color: #555; margin: 1mm 0 2mm; }
 .loading.checking { top: 104px; }
+
+/* Click a part of the sketch to change it */
+.part-pop { position: absolute; z-index: 5; width: 250px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.16); padding: 12px; font-size: 13px; }
+.part-pop[hidden] { display: none; }
+.part-pop h4 { margin: 0 0 8px; font-size: 14px; display: flex; justify-content: space-between; align-items: center; }
+.part-pop h4 button { border: 0; background: none; font-size: 15px; cursor: pointer; padding: 0 2px; color: var(--muted); }
+.part-pop .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 6px 0; }
+.part-pop select, .part-pop input[type=number], .part-pop input[type=text] { border: 1px solid var(--line); border-radius: 7px; padding: 5px 6px; font: inherit; background: #fff; max-width: 130px; }
+.part-pop input[type=number] { width: 70px; }
+.part-pop input[type=color] { width: 34px; height: 28px; padding: 1px; border: 1px solid var(--line); border-radius: 7px; background: #fff; }
+.part-pop form { display: flex; gap: 6px; margin-top: 10px; border-top: 1px solid var(--line); padding-top: 10px; }
+.part-pop form input { flex: 1; max-width: none; }
+.part-pop form button { padding: 5px 10px; font-size: 13px; }

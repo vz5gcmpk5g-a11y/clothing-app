@@ -314,7 +314,7 @@ function panelEdit(key, value) {
 // Wiring
 // ---------------------------------------------------------------------------
 function setTab(t) {
-  tab = t;
+  tab = t; closePart();
   for (const b of document.querySelectorAll('[role=tab]')) b.classList.toggle('active', b.dataset.tab === t);
   for (const v of document.querySelectorAll('.view')) v.classList.toggle('active', v.id === `view-${t}`);
   for (const el of document.querySelectorAll('[data-for]')) el.classList.toggle('show', el.dataset.for === t);
@@ -760,6 +760,103 @@ $('#artPlace').onclick = async () => {
   const used = new Set();
   for (const d of lib.designs) for (const s of [d.spec, ...(d.revisions || []).map(r => r.spec)]) for (const g of s?.graphics || []) if (g.asset) used.add(g.asset);
   dropAssets(used);
+}
+
+// ---------------------------------------------------------------------------
+// Click a part of the sketch to change it there, or to tell the AI about that part
+// ---------------------------------------------------------------------------
+function partAt(view, x, y, focus) {
+  const s = state.spec, m = s.measurements, g = group(s), ax = Math.abs(x);
+  const inBox = b => b && Math.abs(ax - Math.abs(b.x + b.w / 2)) <= b.w / 2 + 1 && y >= b.y - 1 && y <= b.y + b.h + 1;
+  if (g === 'top' || g === 'dress') {
+    const half = Math.max(m.chestWidth, m.hemWidth, m.waistWidth) / 2;
+    if (s.hood && y < Math.max(2, view === 'front' ? m.frontNeckDrop : 2) && ax < m.neckWidth / 2 + 8) return 'hood';
+    if (s.hood && y < 0) return 'hood';
+    if (ax > half + 0.5 || (y < m.armholeDepth && ax > m.shoulderWidth / 2 + 0.5)) return s.sleeve === 'none' ? 'body' : focus.cuff && s.cuffs !== 'none' && Math.hypot(ax - Math.abs(focus.cuff.x + focus.cuff.w / 2), y - (focus.cuff.y + focus.cuff.h / 2)) < (m.cuffHeight || 4) + 3 ? 'cuffs' : 'sleeves';
+    if (!s.hood && y < m.frontNeckDrop + 4 && ax < m.neckWidth / 2 + 4) return 'neck';
+    if (view === 'front' && s.closure !== 'none' && ax < 3 && y < (s.closure === 'full-zip' || s.closure === 'buttons' ? m.bodyLength : m.frontNeckDrop + 22)) return 'closure';
+    if (view === 'front' && s.pocket !== 'none' && inBox(focus.pocket)) return 'pocket';
+    if (y > m.bodyLength - (m.hemBandHeight || 3) - 1) return 'hem';
+    return 'body';
+  }
+  if (y < 5.5) return 'waist';
+  if (s.pocket !== 'none' && (inBox(focus.pocket) || inBox(focus.cargo))) return 'pocket';
+  if (y > m.bodyLength - 6) return 'hem';
+  return g === 'bottom' ? 'legs' : 'body';
+}
+const PART_NAMES = { body: 'Body', sleeves: 'Sleeves', cuffs: 'Cuffs', hem: 'Hem', neck: 'Neckline', hood: 'Hood', pocket: 'Pockets', closure: 'Closure', waist: 'Waistband', legs: 'Legs' };
+function partControls(part) {
+  const s = state.spec, g = group(s), top = g === 'top', isTop = top || g === 'dress';
+  const pockets = top ? ['none', 'kangaroo', 'chest-patch', 'patch', 'welt'] : g === 'bottom' ? ['none', 'side-seam', 'patch', 'cargo'] : ['none', 'side-seam'];
+  const hems = g === 'bottom' ? ['hemmed', 'elastic'] : g === 'skirt' || g === 'dress' ? ['hemmed', 'raw'] : ['hemmed', 'rib', 'raw', 'drawcord'];
+  const sel = (key, vals = ENUMS[key]) => ({ t: 'sel', key, vals }), col = (key, label) => ({ t: 'col', key, label }), mm = k => ({ t: 'm', k });
+  return ({
+    body: [col('colorMain', 'Colour'), sel('fit'), ...(isTop ? [mm('bodyLength'), mm('chestWidth'), mm('hemWidth')] : [mm('bodyLength'), mm('hipWidth'), mm('hemWidth')]), sel('pocket', pockets), ...(isTop ? [sel('closure', top ? ENUMS.closure : ENUMS.closure.filter(v => v !== 'placket'))] : [])],
+    sleeves: [sel('sleeve'), sel('sleeveStyle'), mm('sleeveLength'), mm('bicepWidth'), mm('sleeveOpening'), sel('cuffs', ENUMS.cuffs.filter(v => v !== 'none'))],
+    cuffs: [sel('cuffs', ENUMS.cuffs.filter(v => v !== 'none')), col('colorTrim', 'Cuff colour'), mm('cuffHeight'), mm('sleeveOpening')],
+    hem: [sel('hemFinish', hems), ...(top && s.hemFinish === 'rib' ? [col('colorHem', 'Hem rib colour'), mm('hemBandHeight')] : []), ...(isTop || g === 'skirt' ? [mm('hemWidth')] : [mm('legOpening')]), ...(isTop ? [sel('hemShape')] : [])],
+    neck: [sel('neckline'), mm('neckWidth'), mm('frontNeckDrop'), ...(top ? [{ t: 'sel', key: 'hood', vals: ['false', 'true'], names: ['No hood', 'Add a hood'] }] : [])],
+    hood: [sel('hoodStyle'), sel('hoodPanels'), mm('hoodHeight'), mm('hoodWidth'), ...(s.hoodStyle === 'drawcord' ? [col('colorCord', 'Drawcord colour')] : []), { t: 'sel', key: 'hood', vals: ['true', 'false'], names: ['Hood', 'Remove the hood'] }],
+    pocket: [sel('pocket', pockets)],
+    closure: [sel('closure', top ? ENUMS.closure : ENUMS.closure.filter(v => v !== 'placket')), col('colorTrim', 'Zip / button colour')],
+    waist: [sel('waistband', ['fitted', 'elastic', 'drawcord']), col('colorTrim', 'Waistband colour'), mm('waistWidth'), ...(s.waistband === 'drawcord' ? [col('colorCord', 'Drawcord colour')] : [])],
+    legs: [col('colorMain', 'Colour'), sel('fit'), mm('inseam'), mm('thighWidth'), mm('legOpening'), sel('pocket', pockets)],
+  })[part].filter(c => c.t !== 'sel' || ENUMS[c.key] || c.key === 'hood').filter(c => c.t !== 'm' || (POMS[c.k].groups.includes(g) && (s.measurements[c.k] > 0 || c.k === 'bicepWidth')));
+}
+let partOpen = null;
+function showPart(part, px, py) {
+  const pop = $('#partPop'), s = state.spec;
+  partOpen = { part, px, py };
+  pop.innerHTML = `<h4>${PART_NAMES[part]}<button aria-label="Close" data-x>✕</button></h4>` + partControls(part).map(c =>
+    c.t === 'sel' ? `<div class="row"><span>${LABELS[c.key] || cap(c.key.replace(/([A-Z])/g, ' $1'))}</span><select data-pk="${c.key}">${c.vals.map((v, i) => `<option value="${v}" ${String(s[c.key]) === v ? 'selected' : ''}>${c.names ? c.names[i] : cap(v)}</option>`).join('')}</select></div>`
+    : c.t === 'col' ? `<div class="row"><span>${c.label}</span><input type="color" data-pk="${c.key}" value="${s[c.key] || s.colorTrim}"></div>`
+    : `<div class="row"><span>${POMS[c.k].label}</span><span><input type="number" step="0.5" data-pm="${c.k}" value="${s.measurements[c.k] || ''}" placeholder="auto"> cm</span></div>`).join('')
+    + `<form><input type="text" placeholder="Tell the AI what to change here…" aria-label="Tell the AI what to change here"><button class="primary">Send</button></form>`;
+  pop.hidden = false;
+  const host = pop.parentElement.getBoundingClientRect(), W = 250, H = pop.offsetHeight;
+  pop.style.left = Math.max(8, Math.min(host.width - W - 8, px - host.left + 14)) + 'px';
+  pop.style.top = Math.max(8, Math.min(host.height - H - 8, py - host.top - 20)) + 'px';
+  pop.querySelector('[data-x]').onclick = closePart;
+  for (const el of pop.querySelectorAll('[data-pk]')) el.onchange = () => {
+    if (part === 'cuffs' && el.dataset.pk === 'colorTrim') {        // only the cuffs: the hem rib and drawcord keep their colour
+      const next = structuredClone(state.spec), old = next.colorTrim;
+      next.colorHem ||= old; next.colorCord ||= old; next.colorTrim = el.value;
+      applySpec(next, `Cuff colour: ${el.value.toUpperCase()} (edited)`);
+    } else panelEdit(el.dataset.pk, el.value);
+    if (partOpen) showPart(partOpen.part, px, py);
+  };
+  for (const el of pop.querySelectorAll('[data-pm]')) el.onchange = () => {
+    const k = el.dataset.pm, before = state.spec.measurements[k], v = parseFloat(el.value);
+    if (!isFinite(v)) return;
+    const next = structuredClone(state.spec); next.measurements[k] = v;
+    if (k === 'inseam' || k === 'rise') next.measurements.bodyLength = 0;
+    applySpec(next, `${POMS[k].label}: ${before || 'auto'} → ${normalize(next).measurements[k]} cm (edited)`);
+    if (partOpen) showPart(partOpen.part, px, py);
+  };
+  pop.querySelector('form').onsubmit = e => { e.preventDefault(); const v = e.target.querySelector('input').value.trim(); if (!v) return; closePart(); send(`On the ${PART_NAMES[part].toLowerCase()}: ${v}`); };
+}
+function closePart() { partOpen = null; $('#partPop').hidden = true; }
+{
+  let down = null;
+  const sk = $('#sketch');
+  sk.addEventListener('pointerdown', e => { down = e.target.closest?.('[data-gid]') ? null : { x: e.clientX, y: e.clientY, t: Date.now() }; }, true);
+  sk.addEventListener('pointerup', e => {
+    const d = down; down = null;
+    if (!d || !state.spec || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4 || Date.now() - d.t > 500) return;
+    for (const gEl of sk.querySelectorAll('g[data-view]')) {
+      const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(gEl.getScreenCTM().inverse()), bb = gEl.getBBox();
+      if (p.x < bb.x - 1 || p.x > bb.x + bb.width + 1 || p.y < bb.y - 1 || p.y > bb.y + bb.height + 1) continue;
+      // only on the garment itself: something drawn must be under the pointer
+      const pt = sk.querySelector('svg').createSVGPoint(); pt.x = p.x; pt.y = p.y;
+      let hit = false;
+      for (const path of gEl.querySelectorAll('path[fill]:not([fill="none"])')) { try { if (path.isPointInFill(pt)) { hit = true; break; } } catch { /* skip */ } }
+      if (!hit) continue;
+      let focus = {}; try { focus = JSON.parse(gEl.dataset.focus || '{}'); } catch { /* none */ }
+      return showPart(partAt(gEl.dataset.view, p.x, p.y, focus), e.clientX, e.clientY);
+    }
+    closePart();
+  });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') closePart(); });
 }
 
 // ---------------------------------------------------------------------------

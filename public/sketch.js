@@ -1168,7 +1168,7 @@ export function renderFlats(spec, { mode = 'color', dims = true, labels = true, 
     const tx = x - c.minX + pad;
     x += w + pad * 2 + gapX;
     const label = labels ? `<text x="${f2(c.minX + w / 2)}" y="${f2(minY + 2.5)}" font-size="2" font-family="Inter, Arial, sans-serif" font-weight="700" letter-spacing="0.3" fill="#7a7a7a" text-anchor="middle">${view.toUpperCase()}</text>` : '';
-    return `${c.defs()}<g transform="translate(${f2(tx)} 0)">${label}${c.out.join('')}</g>`;
+    return `${c.defs()}<g data-view="${view}" data-focus='${JSON.stringify(c.geo.focus).replace(/'/g, '')}' transform="translate(${f2(tx)} 0)">${label}${c.out.join('')}</g>`;
   });
   const W = x - gapX;
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 ${f2(minY)} ${f2(W)} ${f2(maxY - minY)}" preserveAspectRatio="xMidYMid meet" width="100%" height="100%">${parts.join('')}</svg>`;
