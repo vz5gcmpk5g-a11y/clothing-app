@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Tech pack</title>
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/share.css">
+</head>
+<body class="share-page">
+  <header class="sh-top">
+    <div class="brand"><span class="mark"></span><span id="shTitle">Tech pack</span></div>
+    <span class="sh-sub" id="shSub"></span>
+    <div class="spacer"></div>
+    <button id="shPdf" class="primary">Download PDF</button>
+  </header>
+  <main class="sh-main">
+    <div class="sh-pack" id="shPack"><p class="sh-msg">Loading the tech pack…</p></div>
+    <aside class="sh-side">
+      <section>
+        <h3>Comments</h3>
+        <div id="shComments"></div>
+        <form id="shForm">
+          <input id="shName" type="text" maxlength="60" placeholder="Your name / company" required>
+          <select id="shAbout" aria-label="About"></select>
+          <textarea id="shText" rows="3" maxlength="2000" placeholder="Question or comment for the brand…" required></textarea>
+          <button class="primary">Send comment</button>
+        </form>
+      </section>
+      <section>
+        <h3>Sample measurements</h3>
+        <p class="sh-hint">Measure the sample laid flat and enter what you find. Each value is checked against the spec and its tolerance.</p>
+        <div id="shMeasures"></div>
+        <details id="shAdd"><summary>Record a sample</summary>
+          <form id="shMForm">
+            <div class="sh-two"><input id="shMLabel" type="text" maxlength="60" placeholder="e.g. Proto sample 1" required><select id="shMSize" aria-label="Size"></select></div>
+            <div id="shMRows"></div>
+            <button class="primary">Save measurements</button>
+          </form>
+        </details>
+      </section>
+    </aside>
+  </main>
+  <script type="module" src="/share.js"></script>
+</body>
+</html>

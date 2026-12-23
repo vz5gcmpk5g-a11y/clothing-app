@@ -17,9 +17,11 @@
       <span id="engine" class="badge">…</span>
       <div class="spacer"></div>
       <button id="undoBtn" class="ghost" title="Undo last change">Undo</button>
+      <button id="accountBtn" class="ghost" hidden>Sign in</button>
       <button id="designsBtn" class="ghost" title="All your designs - pick several for one tech pack">Designs</button>
       <button id="newBtn" class="ghost">New design</button>
       <button id="printBtn" class="ghost" title="Print the tech pack">Print</button>
+      <button id="shareBtn" class="ghost" title="Send your factory a link to this tech pack">Share with factory</button>
       <button id="pdfBtn" class="primary">Download PDF</button>
     </header>
 
@@ -81,6 +83,30 @@
     </main>
 
     <aside class="specpanel" id="specpanel"></aside>
+  </div>
+  <div class="designs" id="acctDlg" hidden>
+    <div class="ds-panel small-panel" role="dialog" aria-label="Account">
+      <div class="ds-head"><h2>Your account</h2><div class="spacer"></div><button id="acctClose" class="ghost" aria-label="Close">✕</button></div>
+      <div class="dlg-body" id="acctIn">
+        <p>Sign in to save your designs online. They then appear on every device and in the Mac app when you sign in with the same account, so you and your partner can share one account and work on the same designs.</p>
+        <label>Email <input id="acctEmail" type="email" autocomplete="email"></label>
+        <label>Password <input id="acctPass" type="password" autocomplete="current-password" minlength="8"></label>
+        <p class="err" id="acctErr"></p>
+        <div class="share-row"><button id="acctSignIn" class="primary">Sign in</button><button id="acctSignUp" class="ghost">Create account</button></div>
+        <p class="ds-hint" style="padding:0">Designs already on this device are added to the account when you sign in. There is no password reset by email yet, so keep the password somewhere safe.</p>
+      </div>
+      <div class="dlg-body" id="acctOn" hidden>
+        <p>Signed in as <b id="acctWho"></b>. Designs are saved online automatically a few seconds after each change.</p>
+        <div class="share-row"><button id="acctSync" class="primary">Sync now</button><button id="acctOut" class="ghost">Sign out</button></div>
+        <p class="ds-hint" style="padding:0">Signing out leaves the designs on this device as they are.</p>
+      </div>
+    </div>
+  </div>
+  <div class="designs" id="shareDlg" hidden>
+    <div class="ds-panel small-panel" role="dialog" aria-label="Share with factory">
+      <div class="ds-head"><h2>Share with your factory</h2><div class="spacer"></div><button id="shareClose" class="ghost" aria-label="Close">✕</button></div>
+      <div class="dlg-body" id="shareBody"></div>
+    </div>
   </div>
   <div class="designs" id="artDlg" hidden>
     <div class="ds-panel art-panel" role="dialog" aria-label="Add artwork">

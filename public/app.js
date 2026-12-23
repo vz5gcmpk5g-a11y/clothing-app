@@ -5,6 +5,7 @@ import { renderTechPack } from './techpack.js';
 import { assets, loadAssets, putAsset, dropAssets } from '/assets.js';
 
 import { renderCosting } from './costing.js';
+import { exportPdf } from './pdf.js';
 import { loadPantone, pantoneText } from '/pantone.js';
 
 await Promise.all([loadAssets(), loadPantone()]);          // artwork images must be in memory before the first sketch is drawn
@@ -40,8 +41,9 @@ function loadLib() {
   return l;
 }
 let warnedFull = false;
-function save() {
-  state.updated = Date.now();
+let cloud = null;                // online account and sync, set up further down
+function save(touch = true) {           // touch = the open design's content changed (false: only which design is open, or the list)
+  if (touch) state.updated = Date.now();
   lib.current = state.id;
   for (const d of lib.designs) {   // keep each design's history bounded so many designs fit in browser storage
     if (d.revisions.length > 30) d.revisions.splice(0, d.revisions.length - 30);
@@ -50,6 +52,7 @@ function save() {
   try { localStorage.setItem(LIB, JSON.stringify(lib)); }
   catch { if (!warnedFull) { warnedFull = true; alert('Browser storage is full - delete some designs so new changes can be saved.'); } }
   updateDesignsBtn();
+  cloud?.changed();
 }
 
 const SUGGEST_START = [
@@ -376,35 +379,6 @@ $('#newBtn').onclick = () => newDesign();
 // PDF export: the pages are drawn to images and written into an A4 landscape
 // PDF here in the page, so the result does not depend on the browser's print
 // dialog or the paper size set on the device.
-const loadScript = src => new Promise((res, rej) => {
-  if (document.querySelector(`script[src="${src}"]`)) return res();
-  const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('Could not load ' + src)); document.head.append(s);
-});
-let exporting = false;
-async function exportPdf(html, filename, btn) {
-  if (exporting) return;
-  exporting = true;
-  const label = btn.textContent; btn.disabled = true; btn.textContent = 'Building PDF…';
-  const host = document.createElement('div'); host.className = 'tp-export'; host.innerHTML = html; document.body.append(host);
-  try {
-    await Promise.all([loadScript('/vendor/html2canvas.min.js'), loadScript('/vendor/jspdf.umd.min.js')]);
-    await Promise.all([...host.querySelectorAll('img')].filter(i => !i.complete).map(i => new Promise(res => { i.onload = i.onerror = res; })));
-    const pdf = new window.jspdf.jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4', compress: true });
-    const pages = [...host.querySelectorAll('.tp-page')];
-    for (let i = 0; i < pages.length; i++) {
-      btn.textContent = `Building PDF ${i + 1}/${pages.length}`;
-      const canvas = await window.html2canvas(pages[i], { scale: 2.5, backgroundColor: '#ffffff', useCORS: true, logging: false });
-      if (i) pdf.addPage('a4', 'landscape');
-      pdf.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, 297, 210, undefined, 'FAST');
-    }
-    pdf.save(filename.replace(/[\\/:*?"<>|]+/g, ' ').trim() + '.pdf');
-  } catch (e) {
-    console.error(e);
-    alert('The PDF could not be built (' + e.message + '). You can still use Print and choose "Save as PDF", with paper size A4, landscape.');
-  } finally {
-    host.remove(); btn.disabled = false; btn.textContent = label; exporting = false;
-  }
-}
 $('#pdfBtn').onclick = () => {
   if (!state.spec) return alert('Describe a garment first.');
   exportPdf(renderTechPack(state.spec, { revisions: state.revisions.slice(-14), snapshots: snapshots() }), `${state.spec.styleNumber} ${state.spec.name} - Tech pack`, $('#pdfBtn'));
@@ -942,7 +916,7 @@ function openDesign(id) {
   if (busy) return alert('Wait for the current change to finish first.');
   const d = lib.designs.find(x => x.id === id);
   if (!d) return;
-  state = d; lib.current = d.id; save();
+  state = d; lib.current = d.id; save(false);
   shownGlb = null; selGid = null; realView = 'front';
   renderAll(); renderChat(); renderReal();
   if (state.real?.id && isBusy(state.real)) pollReal();
@@ -969,9 +943,10 @@ function deleteDesign(id) {
   const d = lib.designs.find(x => x.id === id);
   if (!d || !confirm(`Delete "${d.spec?.name || 'Untitled'}"? This can't be undone.`)) return;
   lib.designs.splice(lib.designs.indexOf(d), 1);
+  (lib.deleted ||= {})[id] = Date.now();          // so the deletion reaches the online copy and other devices
   selected.delete(id);
   if (!lib.designs.length) lib.designs.push(blank());
-  if (d === state) openDesign(lib.designs[0].id); else save();
+  if (d === state) openDesign(lib.designs[0].id); else save(false);
   renderDesigns();
 }
 
@@ -1072,3 +1047,130 @@ updateDesignsBtn();
 setTab('sketch');
 renderAll();
 renderChat();
+
+
+// ---------------------------------------------------------------------------
+// Online account: designs are saved online and kept the same on every device signed in
+// ---------------------------------------------------------------------------
+{
+  const SESSION = 'garment-studio-session', SYNCED = 'garment-studio-synced';
+  let session = null; try { session = JSON.parse(localStorage.getItem(SESSION)); } catch { /* none */ }
+  let synced = {}; try { synced = JSON.parse(localStorage.getItem(SYNCED)) || {}; } catch { /* none */ }
+  let available = false, running = false, again = false, timer = null, lastPull = 0, status = '';
+  const api = async (path, body) => {
+    const res = await fetch(path, { method: body ? 'POST' : 'GET', headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(session ? { authorization: `Bearer ${session.token}` } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    const out = await res.json().catch(() => ({}));
+    if (res.status === 401 && session && !path.startsWith('/api/auth/sign')) { session = null; localStorage.removeItem(SESSION); paint(); }
+    if (!res.ok) throw new Error(out.error || res.statusText);
+    return out;
+  };
+  const usedAssets = () => { const used = new Set(); for (const d of lib.designs) for (const s of [d.spec, ...(d.revisions || []).map(r => r.spec)]) for (const g of s?.graphics || []) if (g.asset) used.add(g.asset); return used; };
+  const paint = () => {
+    const b = $('#accountBtn'); if (!b) return;
+    b.hidden = !available;
+    b.textContent = session ? (status || 'Saved online') : 'Sign in';
+    b.title = session ? `Signed in as ${session.email}. Your designs are saved online and shared with every device signed in to this account.` : 'Sign in to save your designs online and use them on any device';
+  };
+  async function sync() {
+    if (!session || !available) return;
+    if (running) { again = true; return; }
+    running = true; status = 'Syncing…'; paint();
+    try {
+      // 1. what changed online since the last look
+      const remote = await api(`/api/sync?since=${lastPull}`);
+      let changedHere = false, reopen = false;
+      for (const r of remote.designs) {
+        const i = lib.designs.findIndex(d => d.id === r.id), local = lib.designs[i];
+        if (r.deleted) { if (local && (local.updated || 0) <= r.updated) { lib.designs.splice(i, 1); if (local === state) reopen = true; changedHere = true; } synced[r.id] = r.updated; continue; }
+        if (lib.deleted?.[r.id] >= r.updated) continue;                       // deleted here after that version
+        if (!r.data?.spec) continue;
+        if (!local || r.updated > (local.updated || 0)) {
+          const d = { ...blank(), ...r.data, id: r.id, updated: r.updated, spec: normalize(r.data.spec) };
+          if (local) lib.designs[i] = d; else lib.designs.push(d);
+          if (local === state) reopen = !busy; if (local === state && busy) { lib.designs[i] = local; continue; }
+          synced[r.id] = r.updated; changedHere = true;
+        } else if (r.updated === local.updated) synced[r.id] = r.updated;
+      }
+      lastPull = remote.now - 5000;
+      // 2. artwork images: fetch the ones missing here, send the ones missing online
+      const online = new Set(remote.assets), used = usedAssets();
+      for (const id of used) if (!assets.has(id) && online.has(id)) { try { await putAsset(await api(`/api/assets/${id}`)); changedHere = true; } catch { /* next time */ } }
+      for (const id of used) if (assets.has(id) && !online.has(id)) { try { await api('/api/assets', assets.get(id)); } catch { /* next time */ } }
+      // 3. send what changed here
+      const out = lib.designs.filter(d => d.spec && (d.updated || 0) > (synced[d.id] || 0)).map(d => ({ id: d.id, updated: d.updated, data: d }));
+      for (const [id, t] of Object.entries(lib.deleted || {})) if ((synced[id] || 0) < t && !lib.designs.some(d => d.id === id)) out.push({ id, updated: t, deleted: true });
+      for (let i = 0; i < out.length; i += 8) { const part = out.slice(i, i + 8); await api('/api/sync', { designs: part }); for (const d of part) synced[d.id] = d.updated; }
+      localStorage.setItem(SYNCED, JSON.stringify(synced));
+      if (changedHere) {
+        if (!lib.designs.length) lib.designs.push(blank());
+        if (!state.spec && !busy && lib.designs.some(d => d.spec)) {        // this device only had the empty starter design: open the latest real one
+          const empty = state; state = [...lib.designs].filter(d => d.spec).sort((p, q) => (q.updated || 0) - (p.updated || 0))[0];
+          if (!empty.messages.length) lib.designs.splice(lib.designs.indexOf(empty), 1);
+          lib.current = state.id; renderChat(); renderAll();
+        } else if (reopen || !lib.designs.includes(state)) { state = lib.designs.find(d => d.id === state.id) || lib.designs[0]; lib.current = state.id; renderChat(); renderAll(); }
+        try { localStorage.setItem(LIB, JSON.stringify(lib)); } catch { /* full */ }
+        updateDesignsBtn(); if (!$('#designs').hidden) renderDesigns();
+      }
+      status = '';
+    } catch (e) { status = session ? 'Sync paused' : ''; console.warn('sync', e.message); }
+    running = false; paint();
+    if (again) { again = false; sync(); }
+  }
+  cloud = { changed() { if (!session) return; clearTimeout(timer); timer = setTimeout(sync, 2500); }, sync, api, get session() { return session; }, get available() { return available; } };
+
+  $('#accountBtn').onclick = () => {
+    const signedIn = !!session;
+    $('#acctIn').hidden = signedIn; $('#acctOn').hidden = !signedIn;
+    if (signedIn) $('#acctWho').textContent = session.email;
+    $('#acctErr').textContent = ''; $('#acctDlg').hidden = false;
+  };
+  $('#acctClose').onclick = () => { $('#acctDlg').hidden = true; };
+  const enter = async mode => {
+    const email = $('#acctEmail').value, pass = $('#acctPass').value;
+    $('#acctErr').textContent = '';
+    try {
+      session = await api(`/api/auth/${mode}`, { email, pass });
+      localStorage.setItem(SESSION, JSON.stringify(session)); $('#acctPass').value = '';
+      $('#acctDlg').hidden = true; lastPull = 0; paint(); sync();
+    } catch (e) { $('#acctErr').textContent = e.message; }
+  };
+  $('#acctSignIn').onclick = () => enter('signin');
+  $('#acctSignUp').onclick = () => enter('signup');
+  $('#acctSync').onclick = () => { $('#acctDlg').hidden = true; lastPull = 0; sync(); };
+  $('#acctOut').onclick = async () => { try { await api('/api/auth/signout', {}); } catch { /* offline */ } session = null; localStorage.removeItem(SESSION); $('#acctDlg').hidden = true; paint(); };
+
+  fetch('/api/status').then(r => r.json()).then(s => { available = !!s.accounts; paint(); if (available && session) sync(); }).catch(() => {});
+  setInterval(() => { if (document.visibilityState === 'visible') sync(); }, 45000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') sync(); });
+
+  // ---- share the tech pack with the factory: a link they open, comment on and record samples against
+  const shareUrl = t => `${/Electron/.test(navigator.userAgent) ? 'https://garment-studio-gydz.onrender.com' : location.origin}/share/${t}`;
+  async function paintShare() {
+    const box = $('#shareBody');
+    if (!available) { box.innerHTML = '<p>Sharing needs the online service, which is not reachable right now.</p>'; return; }
+    if (!session) { box.innerHTML = '<p>Sign in first (top right): shared links belong to your account.</p>'; return; }
+    box.innerHTML = '<p>Checking…</p>';
+    try {
+      const { share } = await api(`/api/share-status?design=${encodeURIComponent(state.id)}`);
+      box.innerHTML = share ? `
+        <p>The factory can open this link without an account. They see the tech pack, can leave comments and record sample measurements against the spec.</p>
+        <div class="share-link"><input id="shareLink" readonly value="${shareUrl(share.token)}"><button id="shareCopy" class="primary">Copy link</button></div>
+        <p class="ds-hint" style="padding:0">Shared version saved ${new Date(share.updated).toLocaleString()}. The link shows that version until you update it.<br><b>${share.openComments}</b> open factory comment${share.openComments === 1 ? '' : 's'} · <b>${share.measures}</b> sample measurement set${share.measures === 1 ? '' : 's'}</p>
+        <div class="share-row"><button id="shareUpdate" class="primary">Update shared version</button><a class="btnlike" href="${shareUrl(share.token)}" target="_blank" rel="noopener">Open the shared page</a><button id="shareStop" class="ghost">Stop sharing</button></div>`
+        : `<p>Create a link to this tech pack for your factory. They can open it without an account, leave comments on it and record sample measurements against the spec. You can stop sharing at any time.</p><div class="share-row"><button id="shareUpdate" class="primary">Create link</button></div>`;
+      const put = async () => {
+        $('#shareUpdate').disabled = true; $('#shareUpdate').textContent = 'Saving…';
+        const used = new Set((state.spec.graphics || []).map(g => g.asset).filter(Boolean)), r = currentReal();
+        await api('/api/share', { designId: state.id, snapshot: { spec: state.spec, assets: [...assets.values()].filter(x => used.has(x.id)), photos: r?.photos?.front ? [r.photos.front, r.photos.back].filter(Boolean) : [] } });
+        paintShare();
+      };
+      $('#shareUpdate').onclick = () => put().catch(e => alert(e.message));
+      if (share) {
+        $('#shareCopy').onclick = async () => { try { await navigator.clipboard.writeText($('#shareLink').value); $('#shareCopy').textContent = 'Copied'; } catch { $('#shareLink').select(); } };
+        $('#shareStop').onclick = async () => { if (!confirm('Stop sharing? The link will stop working. Comments are kept if you share again.')) return; await api('/api/unshare', { designId: state.id }); paintShare(); };
+      }
+    } catch (e) { box.innerHTML = `<p>${esc(e.message)}</p>`; }
+  }
+  $('#shareBtn').onclick = () => { if (!state.spec) return alert('Describe a garment first.'); $('#shareDlg').hidden = false; paintShare(); };
+  $('#shareClose').onclick = () => { $('#shareDlg').hidden = true; };
+}

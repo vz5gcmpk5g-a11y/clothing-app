@@ -125,6 +125,13 @@ function designOffline(messages, spec) {
 
 // ---------------------------------------------------------------------------
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json', '.png': 'image/png' };
+// Accounts, sync and factory share links need a database; without one the app is browser-only.
+let db = null;
+if (process.env.DATABASE_URL) {
+  try { db = await import('./db.js'); await db.initDb(); }
+  catch (e) { console.error('Database unavailable, accounts are off:', e.message); db = null; }
+}
+
 const STATIC = [
   ['/shared/', path.join(ROOT, 'shared')],
   ['/vendor/three/', path.join(ROOT, 'three')],                // desktop app: its own copy (the packager drops parts of node_modules)
@@ -161,7 +168,7 @@ async function proxyRemote(req, res, body) {
   try {
     const r = await fetch(REMOTE + req.url, {
       method: req.method,
-      headers: body ? { 'content-type': 'application/json' } : {},
+      headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(req.headers.authorization ? { authorization: req.headers.authorization } : {}) },
       body: body || undefined,
       signal: AbortSignal.timeout(req.url === '/api/status' ? 8000 : 180000),
     });
@@ -182,6 +189,36 @@ const readRaw = (req, limit) => new Promise((resolve, reject) => {
 
 const send = (res, code, obj) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(obj)); };
 
+// Accounts, sync and share links. Returns true when the request was handled.
+async function online(req, res) {
+  const url = new URL(req.url, 'http://x'), path_ = url.pathname, post = req.method === 'POST', get = req.method === 'GET';
+  const need = async () => { const u = await db.userOf(req); if (!u) throw Object.assign(new Error('Please sign in again.'), { status: 401 }); return u; };
+  if (post && path_ === '/api/auth/signup') { const { email, pass } = await readJson(req); return send(res, 200, await db.signUp(email, pass)), true; }
+  if (post && path_ === '/api/auth/signin') { const { email, pass } = await readJson(req); return send(res, 200, await db.signIn(email, pass)), true; }
+  if (post && path_ === '/api/auth/signout') { const m = /^Bearer (.+)$/.exec(req.headers.authorization || ''); if (m) await db.signOut(m[1]); return send(res, 200, { ok: true }), true; }
+  if (get && path_ === '/api/auth/me') { const u = await db.userOf(req); return send(res, 200, { email: u?.email || null }), true; }
+  if (get && path_ === '/api/sync') { const u = await need(); return send(res, 200, { now: Date.now(), designs: await db.pullDesigns(u.id, Number(url.searchParams.get('since')) || 0), assets: await db.assetIds(u.id) }), true; }
+  if (post && path_ === '/api/sync') { const u = await need(); const { designs } = await readJson(req, 12e6); return send(res, 200, { saved: await db.pushDesigns(u.id, designs) }), true; }
+  if (post && path_ === '/api/assets') { const u = await need(); await db.putAssetRow(u.id, await readJson(req, 7e6)); return send(res, 200, { ok: true }), true; }
+  const am = get && path_.match(/^\/api\/assets\/([\w-]{4,40})$/);
+  if (am) { const u = await need(); const a = await db.getAsset(u.id, am[1]); return send(res, a ? 200 : 404, a || { error: 'Not found' }), true; }
+  if (post && path_ === '/api/share') { const u = await need(); const { designId, snapshot } = await readJson(req, 12e6); if (!/^[\w-]{1,40}$/.test(designId || '') || !snapshot?.spec) throw Object.assign(new Error('Nothing to share.'), { status: 400 }); return send(res, 200, { token: await db.shareDesign(u.id, designId, { spec: normalize(snapshot.spec), assets: Array.isArray(snapshot.assets) ? snapshot.assets.slice(0, 12) : [], photos: Array.isArray(snapshot.photos) ? snapshot.photos.filter(allowedAsset).slice(0, 2) : [] }) }), true; }
+  if (get && path_ === '/api/share-status') { const u = await need(); return send(res, 200, { share: await db.shareStatus(u.id, url.searchParams.get('design') || '') }), true; }
+  if (post && path_ === '/api/unshare') { const u = await need(); const { designId } = await readJson(req); await db.unshare(u.id, String(designId || '')); return send(res, 200, { ok: true }), true; }
+  const sm = path_.match(/^\/api\/shared\/([\w-]{16,40})(?:\/(comment|resolve|measure))?$/);
+  if (sm) {
+    const u = await db.userOf(req), share = await db.getShare(sm[1], u?.id);
+    if (!share) return send(res, 404, { error: 'This link is no longer shared.' }), true;
+    if (get && !sm[2]) return send(res, 200, share), true;
+    if (post && sm[2] === 'comment') await db.addComment(sm[1], await readJson(req), share.owner);
+    else if (post && sm[2] === 'resolve') { const { id, resolved } = await readJson(req); await db.resolveComment(sm[1], id, resolved); }
+    else if (post && sm[2] === 'measure') await db.addMeasures(sm[1], await readJson(req));
+    else return false;
+    return send(res, 200, await db.getShare(sm[1], u?.id)), true;
+  }
+  return false;
+}
+
 export const server = http.createServer(async (req, res) => {
   try {
     if (REMOTE && !hasKey && req.url.startsWith('/api/')) {
@@ -193,7 +230,7 @@ export const server = http.createServer(async (req, res) => {
       if (req.url === '/api/design') { const { messages, spec } = JSON.parse(body.toString() || '{}'); return send(res, 200, designOffline(messages || [], spec || null)); }
       return send(res, 503, { error: 'No internet connection: realistic photos need the online service.' });
     }
-    if (req.method === 'GET' && req.url === '/api/status') return send(res, 200, { engine: hasKey ? 'claude' : 'offline', model: hasKey ? MODEL : null, realistic: hasFal });
+    if (req.method === 'GET' && req.url === '/api/status') return send(res, 200, { engine: hasKey ? 'claude' : 'offline', model: hasKey ? MODEL : null, realistic: hasFal, accounts: !!db });
     if (req.method === 'POST' && req.url === '/api/design') {
       const { messages = [], spec = null, earlier = null, sketch = null, check = false } = await readJson(req, 4e6);
       if (!messages.length) return send(res, 400, { error: 'No message' });
@@ -240,10 +277,12 @@ export const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'content-type': r.headers.get('content-type') || 'application/octet-stream', 'cache-control': 'public, max-age=86400' });
       return Readable.fromWeb(r.body).pipe(res);
     }
+    if (req.url.startsWith('/api/') && db && await online(req, res)) return;
+    if (req.method === 'GET' && /^\/share\/[\w-]{16,40}$/.test(req.url.split('?')[0])) { req.url = '/share.html'; return serveStatic(req, res); }
     if (req.method === 'GET') return serveStatic(req, res);
     res.writeHead(405); res.end();
   } catch (e) {
-    console.error(e);
-    send(res, 500, { error: e.message });
+    if (!e.status) console.error(e);
+    if (!res.headersSent) send(res, e.status || 500, { error: e.message });
   }
 }).listen(PORT, HOST, () => console.log(`Garment Studio on http://localhost:${PORT}  (engine: ${hasKey ? MODEL : 'offline parser'}, realistic renders: ${hasFal ? 'fal.ai' : 'off'})`));

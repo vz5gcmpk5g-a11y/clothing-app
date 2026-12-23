@@ -330,3 +330,14 @@ image.gfx, rect.gfx { cursor: move; }
 .cw-row input[type=color] { width: 30px; height: 28px; padding: 1px; border: 1px solid var(--line); border-radius: 7px; background: #fff; flex: none; }
 .cw-row button { padding: 3px 7px; font-size: 12px; }
 .pms { font-size: 11px; color: var(--muted); margin: -2px 0 6px; text-align: right; }
+
+/* Account and sharing */
+.small-panel { width: min(520px, 100%); }
+.dlg-body { padding: 4px 20px 20px; font-size: 14px; display: flex; flex-direction: column; gap: 10px; }
+.dlg-body p { margin: 0; line-height: 1.45; }
+.dlg-body label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.dlg-body input { border: 1px solid var(--line); border-radius: 8px; padding: 9px; font: inherit; }
+.dlg-body .err { color: #b3261e; min-height: 1em; font-size: 13px; }
+.share-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.share-link { display: flex; gap: 8px; } .share-link input { flex: 1; min-width: 0; font-size: 13px; }
+.btnlike { display: inline-flex; align-items: center; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; color: inherit; text-decoration: none; font-size: 14px; background: var(--panel); }
