@@ -235,6 +235,14 @@ export function normalize(s) {
     }
   }
   // Tech pack fields the user typed in (brand, supplier, Pantone codes, label text ...): key -> text
+  // extra colourways of the same style (the spec's own colours are colourway 1)
+  const hexOr = (v, d) => /^#[0-9a-f]{6}$/i.test(v || '') ? v.toLowerCase() : d;
+  spec.colorways = (Array.isArray(spec.colorways) ? spec.colorways : []).filter(c => c && typeof c === 'object').slice(0, 8).map((c, i) => {
+    const colorMain = hexOr(c.colorMain, spec.colorMain), colorTrim = hexOr(c.colorTrim, colorMain);
+    return { name: String(c.name || `Colourway ${i + 2}`).trim().slice(0, 40), colorMain, colorTrim, colorHem: hexOr(c.colorHem, ''), colorCord: hexOr(c.colorCord, ''), stitchColor: hexOr(c.stitchColor, '') };
+  });
+  // costing sheet entries (numbers and short texts typed by the designer)
+  spec.costing = Object.fromEntries(Object.entries(spec.costing && typeof spec.costing === 'object' ? spec.costing : {}).filter(([k, v]) => /^[\w.:-]{1,60}$/.test(k) && (typeof v === 'string' || typeof v === 'number')).slice(0, 200).map(([k, v]) => [k, String(v).slice(0, 60)]));
   spec.pack = Object.fromEntries(Object.entries(spec.pack && typeof spec.pack === 'object' ? spec.pack : {})
     .filter(([k, v]) => typeof v === 'string' && k.length <= 80).slice(0, 150).map(([k, v]) => [k, v.slice(0, 400)]));
   spec.constructionNotes = Array.isArray(spec.constructionNotes) ? spec.constructionNotes.filter(Boolean) : [];
@@ -407,6 +415,8 @@ export function activePoms(spec) {
   return Object.entries(POMS).filter(([k, p]) => p.groups.includes(g) && spec.measurements[k] > 0).map(([k]) => k);
 }
 
+// grade per size step: the standard rule, unless the designer typed their own in the tech pack
+const gradeOf = (spec, k) => { const v = parseFloat(spec.pack?.['graderule.' + k]); return isFinite(v) && v >= 0 && v <= 12 ? v : POMS[k].grade; };
 export function gradedTable(spec) {
   const baseIdx = SIZES.indexOf(BASE_SIZE);
   return activePoms(spec).map((k, i) => ({
@@ -415,7 +425,8 @@ export function gradedTable(spec) {
     label: POMS[k].label,
     how: POMS[k].how,
     tol: POMS[k].tol,
-    values: SIZES.map((_, si) => r1(spec.measurements[k] + (si - baseIdx) * POMS[k].grade)),
+    grade: gradeOf(spec, k),
+    values: SIZES.map((_, si) => r1(spec.measurements[k] + (si - baseIdx) * gradeOf(spec, k))),
   }));
 }
 
@@ -787,3 +798,20 @@ export function parseRequest(text, current) {
 }
 
 function lum2(hex) { const n = parseInt(hex.slice(1), 16); return (0.3 * ((n >> 16) & 255) + 0.59 * ((n >> 8) & 255) + 0.11 * (n & 255)) / 255; }
+
+// Rough fabric consumption per garment in metres (150 cm usable width, marker waste included),
+// from the pattern pieces as rectangles. A starting point for costing; the factory marker is final.
+export function fabricEstimate(spec) {
+  const m = spec.measurements, g = group(spec);
+  let area = 0;
+  if (g === 'top' || g === 'dress') {
+    area += 2 * (m.bodyLength + 5) * (Math.max(m.chestWidth, m.hemWidth, m.waistWidth) + 3);
+    if (spec.sleeve !== 'none') area += 2 * (m.sleeveLength + 4) * ((m.bicepWidth || m.armholeDepth * 0.85) + m.sleeveOpening + 3);
+    if (spec.hood) area += 2 * (m.hoodHeight + 4) * ((m.hoodWidth || 27) + 4);
+    if (spec.pocket === 'kangaroo') area += 40 * 22; else if (spec.pocket !== 'none') area += 2 * 18 * 20;
+  } else if (g === 'bottom') {
+    area += 4 * (m.bodyLength + 8) * (Math.max(m.hipWidth / 2 + 4, m.thighWidth) + 4);
+    if (spec.pocket !== 'none') area += 4 * 18 * 28;
+  } else area += 2 * (m.bodyLength + 8) * (Math.max(m.hemWidth, m.hipWidth) + 3);
+  return Math.round(area * 1.15 / 15000 * 100) / 100;
+}

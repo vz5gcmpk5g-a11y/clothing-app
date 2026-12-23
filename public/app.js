@@ -4,7 +4,10 @@ import { createModelView } from './model-view.js';
 import { renderTechPack } from './techpack.js';
 import { assets, loadAssets, putAsset, dropAssets } from '/assets.js';
 
-await loadAssets();          // artwork images must be in memory before the first sketch is drawn
+import { renderCosting } from './costing.js';
+import { loadPantone, pantoneText } from '/pantone.js';
+
+await Promise.all([loadAssets(), loadPantone()]);          // artwork images must be in memory before the first sketch is drawn
 
 const $ = s => document.querySelector(s);
 const STORE = 'garment-studio-v1';            // old single-design save (migrated)
@@ -158,7 +161,8 @@ async function checkDrawing(designId, spec) {
 function applySpec(spec, note) {
   const prev = state.spec;
   state.spec = normalize(spec);
-  if (prev && !Object.keys(state.spec.pack).length) state.spec.pack = { ...prev.pack };   // typed tech pack fields stay with the design
+  if (prev && !Object.keys(state.spec.pack).length) state.spec.pack = { ...prev.pack };
+  if (prev && !Object.keys(state.spec.costing).length) state.spec.costing = { ...prev.costing };       // prices typed in the costing sheet too   // typed tech pack fields stay with the design
   if (!prev) { state.spec.name = uniqueName(state.spec.name); state.spec.pack = { ...brandDefaults(), ...state.spec.pack }; }
   state.revisions.push({ spec: state.spec, note, time: Date.now() });
   if (state.revisions.length > 60) state.revisions.splice(0, state.revisions.length - 60);
@@ -206,12 +210,22 @@ function packEdit(el) {
   if (pack[key] === before) return;
   if (!val && def) el.textContent = def;        // cleared: the standard text comes back
   for (const o of document.querySelectorAll('#techpack [data-pack]')) if (o !== el && o.dataset.pack === key) o.textContent = el.textContent;
+  if (/^graderule\./.test(key)) { save(); return renderTechTab(); }      // a new grade rule recalculates every size
   if (BRAND_KEYS.includes(key)) { try { const b = brandDefaults(); if (val) b[key] = val; else delete b[key]; localStorage.setItem('garment-studio-brand', JSON.stringify(b)); } catch { /* blocked */ } }
   save();
 }
 $('#techpack').addEventListener('focusout', e => { const el = e.target.closest?.('[data-pack]'); if (el) packEdit(el); });
 $('#techpack').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.closest?.('[data-pack]')) { e.preventDefault(); e.target.blur(); } });
 
+function renderCostTab() {
+  $('#costing').innerHTML = state.spec ? renderCosting(state.spec) : '<p class="cs-lead" style="padding:30px">Describe a garment first, then cost it here.</p>';
+}
+$('#costing').addEventListener('change', e => {
+  const el = e.target.closest?.('[data-cost]'); if (!el || !state.spec) return;
+  const c = state.spec.costing || (state.spec.costing = {}), v = el.value.trim();
+  if (v === '') delete c[el.dataset.cost]; else c[el.dataset.cost] = v;
+  save(); renderCostTab();
+});
 function renderTechTab() {
   if (!state.spec) { $('#techpack').innerHTML = ''; return; }
   const el = $('#techpack');
@@ -248,6 +262,10 @@ function renderPanel(prev) {
     <div class="field"><label for="f-colorTrim">Trim / rib</label><input type="color" id="f-colorTrim" data-key="colorTrim" value="${s.colorTrim}"></div>
     ${g === 'top' && s.hemFinish === 'rib' ? `<div class="field"><label for="f-colorHem">Hem rib</label><input type="color" id="f-colorHem" data-key="colorHem" value="${s.colorHem || s.colorTrim}"></div>` : ''}
     ${(s.hood && s.hoodStyle === 'drawcord') || s.waistband === 'drawcord' ? `<div class="field"><label for="f-colorCord">Drawcord</label><input type="color" id="f-colorCord" data-key="colorCord" value="${s.colorCord || s.colorTrim}"></div>` : ''}
+    <div class="pms">Nearest Pantone: ${pantoneText(s.colorMain) || '-'}</div>
+    <h3>Colourways</h3>
+    ${(s.colorways || []).map((c, i) => `<div class="cw-row"><input type="text" value="${esc(c.name)}" data-cw="${i}" data-cwk="name" aria-label="Colourway name"><input type="color" value="${c.colorMain}" data-cw="${i}" data-cwk="colorMain" title="Body colour"><input type="color" value="${c.colorTrim}" data-cw="${i}" data-cwk="colorTrim" title="Trim / rib colour"><button data-cwdel="${i}" class="ghost" title="Remove this colourway">✕</button></div>`).join('')}
+    <button id="cwAdd" class="ghost" style="font-size:12.5px">+ Add a colourway</button>
     <h3>Details</h3>
     ${isTop ? sel('neckline') + sel('sleeve') : ''}
     ${isTop && s.sleeve !== 'none' ? sel('cuffs', ENUMS.cuffs.filter(v => v !== 'none')) : ''}
@@ -268,6 +286,19 @@ function renderPanel(prev) {
     }
   }
   for (const el of $('#specpanel').querySelectorAll('[data-key]')) el.onchange = () => panelEdit(el.dataset.key, el.value);
+  for (const el of $('#specpanel').querySelectorAll('[data-cw]')) el.onchange = () => {
+    const next = structuredClone(state.spec), c = next.colorways[+el.dataset.cw]; if (!c) return;
+    c[el.dataset.cwk] = el.value; applySpec(next, `Colourway "${c.name}" edited`);
+  };
+  for (const el of $('#specpanel').querySelectorAll('[data-cwdel]')) el.onclick = () => {
+    const next = structuredClone(state.spec), [c] = next.colorways.splice(+el.dataset.cwdel, 1); applySpec(next, `Removed colourway "${c.name}"`);
+  };
+  if ($('#cwAdd')) $('#cwAdd').onclick = () => {
+    const next = structuredClone(state.spec);
+    if (next.colorways.length >= 8) return alert('Up to 9 colourways per style.');
+    next.colorways.push({ name: `Colourway ${next.colorways.length + 2}`, colorMain: '#1d1d1f', colorTrim: '#1d1d1f' });
+    applySpec(next, 'Added a colourway');
+  };
   for (const el of $('#specpanel').querySelectorAll('[data-dcol]')) el.onchange = () => {
     const next = structuredClone(state.spec), e = next.details.find(x => x.id === el.dataset.dcol);
     if (!e) return; e.color = el.value;
@@ -319,6 +350,7 @@ function setTab(t) {
   for (const v of document.querySelectorAll('.view')) v.classList.toggle('active', v.id === `view-${t}`);
   for (const el of document.querySelectorAll('[data-for]')) el.classList.toggle('show', el.dataset.for === t);
   if (t === 'techpack') renderTechTab();
+  if (t === 'costing') renderCostTab();
   if (t === 'real') renderReal();
 }
 for (const b of document.querySelectorAll('[role=tab]')) b.onclick = () => setTab(b.dataset.tab);

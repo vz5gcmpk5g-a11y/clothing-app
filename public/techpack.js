@@ -1,6 +1,7 @@
 import { ART_METHODS, CATEGORIES, SIZES, BASE_SIZE, gradedTable, billOfMaterials, defaultConstruction, graphicPlacementText, HOOD_STYLES, detailPlacementText, seamSpec, qualityDefaults, careDefault } from '/shared/spec.js';
 import { renderFlats, renderCloseups } from './sketch.js';
 import { assetUrl } from '/assets.js';
+import { pantoneText } from '/pantone.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const cap = s => String(s).replace(/-/g, ' ').replace(/^./, c => c.toUpperCase());
@@ -69,7 +70,7 @@ export function renderTechPack(spec, { revisions = [], snapshots = [] } = {}) {
   for (const e of spec.details || []) addColour(e.color, e.name);
   for (const e of spec.graphics || []) addColour(e.color, 'Artwork');
   addColour(spec.stitchColor, 'Stitching');
-  const pantone = hex => pack['pantone.' + hex.toUpperCase()];
+  const pantone = hex => pack['pantone.' + hex.toUpperCase()] ?? pantoneText(hex);
 
   // Page 1: overview
   const info = [
@@ -89,11 +90,25 @@ export function renderTechPack(spec, { revisions = [], snapshots = [] } = {}) {
         <table class="tp-kv">${features.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join('')}</table>
         <h4>Colourway ${ed('colourway', '', 'Colourway name')}</h4>
         <div class="tp-swatches">
-          ${colours.map(c => `<div><span style="background:${c.hex}"></span>${esc(c.uses.join(', '))}<br><code>${c.hex}</code><br>${ed('pantone.' + c.hex, '', 'Pantone ref')}</div>`).join('')}
+          ${colours.map(c => `<div><span style="background:${c.hex}"></span>${esc(c.uses.join(', '))}<br><code>${c.hex}</code><br>${ed('pantone.' + c.hex, pantoneText(c.hex), 'Pantone ref')}</div>`).join('')}
         </div>
-        <p class="tp-small">Hex codes are screen references only. Match bulk to the Pantone reference and an approved lab dip.</p>
+        <p class="tp-small">Hex codes are screen references only. Pantone TCX references are the nearest match to the screen colour: confirm against the physical swatch book, then match bulk to an approved lab dip.</p>
       </aside>
     </div>${footer()}</section>`);
+
+  // Colourways: the same style in each colour, with its own colour references
+  if ((spec.colorways || []).length) {
+    const ways = [{ name: pack.colourway || 'Colourway 1', colorMain: spec.colorMain, colorTrim: spec.colorTrim, colorHem: spec.colorHem, colorCord: spec.colorCord, stitchColor: spec.stitchColor }, ...spec.colorways];
+    const chip = (label, hex) => hex ? `<tr><th>${label}</th><td><span class="chip" style="background:${hex}"></span>${hex.toUpperCase()}</td><td>${ed('pantone.' + hex.toUpperCase(), pantoneText(hex), 'Pantone ref')}</td></tr>` : '';
+    for (let i = 0; i < ways.length; i += 4) pages.push(`<section class="tp-page">${header('Colourways')}
+      <div class="tp-ways">${ways.slice(i, i + 4).map((w, j) => `<div class="tp-way">
+        <h4>${i + j + 1}. ${esc(w.name)}</h4>
+        <div class="tp-wayflat">${renderFlats({ ...spec, ...w, colorways: [] }, { mode: 'color', dims: false, labels: false })}</div>
+        <table class="tp-kv">${chip('Body', w.colorMain)}${chip('Trim / rib', w.colorTrim)}${chip('Hem rib', w.colorHem)}${chip('Drawcord', w.colorCord)}${chip('Stitching', w.stitchColor)}</table>
+      </div>`).join('')}</div>
+      <p class="tp-small">Construction, measurements and trims are the same for every colourway unless noted. Artwork and detail colours as colourway 1 unless noted: ${ed('ways.note', '', 'add notes per colourway')}.</p>
+      ${footer()}</section>`);
+  }
 
   // Page 2: technical flats with callouts + construction. Notes that do not fit the side column continue on extra pages.
   const noteLines = n => lines(n, 49) + 0.3;
@@ -143,17 +158,17 @@ export function renderTechPack(spec, { revisions = [], snapshots = [] } = {}) {
       ${closeups.map((c, i) => `<figure><div class="tp-cu">${c.svg}</div><figcaption><b>${i + 1}. ${esc(cuTitle[c.key])}</b> <i>${c.view} view</i><br>${ed('cu.' + c.key, cuNote[c.key] || '')}</figcaption></figure>`).join('')}
     </div>
     <h4>Stitch and seam specification</h4>
-    ${tbl('tp-bom', ['Operation', 'Seam / finish', 'Stitch type (ISO 4915)', 'Stitches per inch', 'Seam allowance'], seams.map(r => [esc(r.op), esc(r.seam), esc(r.stitch), esc(r.spi), esc(r.sa)]))}
+    ${tbl('tp-bom', ['Operation', 'Seam / finish', 'Stitch type (ISO 4915)', 'Stitches per inch', 'Seam allowance'], seams.map(r => { const k = 'seam.' + r.op.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 30); return [esc(r.op), ed(k + '.seam', r.seam), ed(k + '.stitch', r.stitch), ed(k + '.spi', r.spi), ed(k + '.sa', r.sa)]; }))}
     <p class="tp-small">Enlarged views are not to scale. Thread: ${ed('thread', 'poly-core, colour matched to fabric unless contrast stitching is specified')}. Needle size to suit the fabric; no needle holes or seam puckering accepted.</p>
     ${footer()}</section>`);
 
   // Page 4: graded spec sheet
   pages.push(`<section class="tp-page">${header('Measurement specification (graded)')}
     <table class="tp-spec">
-      <thead><tr><th>POM</th><th>Description</th><th>How to measure</th><th>Tol. ±</th>${SIZES.map(s => `<th class="${s === BASE_SIZE ? 'base' : ''}">${s}</th>`).join('')}</tr></thead>
-      <tbody>${table.map(r => `<tr><td class="code">${r.code}</td><td>${esc(r.label)}</td><td class="how">${esc(r.how)}</td><td>${r.tol}</td>${r.values.map((v, i) => `<td class="num ${SIZES[i] === BASE_SIZE ? 'base' : ''}">${v.toFixed(1)}</td>`).join('')}</tr>`).join('')}</tbody>
+      <thead><tr><th>POM</th><th>Description</th><th>How to measure</th><th>Tol. ±</th><th>Grade</th>${SIZES.map(s => `<th class="${s === BASE_SIZE ? 'base' : ''}">${s}</th>`).join('')}</tr></thead>
+      <tbody>${table.map(r => `<tr><td class="code">${r.code}</td><td>${esc(r.label)}</td><td class="how">${esc(r.how)}</td><td>${ed('tol.' + r.key, String(r.tol))}</td><td>${ed('graderule.' + r.key, String(r.grade))}</td>${r.values.map((v, i) => `<td class="num ${SIZES[i] === BASE_SIZE ? 'base' : ''}">${SIZES[i] === BASE_SIZE ? v.toFixed(1) : ed(`size.${r.key}.${SIZES[i]}`, v.toFixed(1))}</td>`).join('')}</tr>`).join('')}</tbody>
     </table>
-    <p class="tp-small">Base size ${BASE_SIZE} is the sample size. Letters match the callouts on page 2. Measure the garment laid flat and relaxed, without stretching. Grade rules are applied per size step; please send a size set (S, M, XL) for fit approval before bulk production.</p>
+    <p class="tp-small">Base size ${BASE_SIZE} is the sample size. Letters match the callouts on page 2. Measure the garment laid flat and relaxed, without stretching. Grade is the change per size step: type your own grade rule, tolerance or any single size value to override it (a typed size value stays as typed). Grade rules are applied per size step; please send a size set (S, M, XL) for fit approval before bulk production.</p>
     ${footer()}</section>`);
 
   // Page 5: BOM + fabric and quality requirements
